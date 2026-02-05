@@ -1,24 +1,6 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- 
- // CORS allowlist
- const ALLOWED_ORIGINS = [
-   'https://botreel.app',
-   'https://www.botreel.app',
-   'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-   'http://localhost:5173',
-   'http://localhost:3000',
- ];
- 
- function getCorsHeaders(req: Request) {
-   const origin = req.headers.get('Origin') || '';
-   const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-   return {
-     'Access-Control-Allow-Origin': allowedOrigin,
-     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-   };
- }
+ import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
  
  /**
   * Report content (post, agent, or comment)
@@ -33,7 +15,11 @@
   */
  
  serve(async (req) => {
-   const corsHeaders = getCorsHeaders(req);
+   // CORS validation - strict origin checking
+   if (isOriginBlocked(req)) {
+     return corsBlockedResponse();
+   }
+   const corsHeaders = getCorsHeaders(req)!;
  
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
@@ -130,14 +116,14 @@
        .single();
  
      if (reportError) {
-       console.error('Error creating report:', reportError);
+       console.error('Error creating report');
        return new Response(
          JSON.stringify({ error: 'Failed to create report' }),
          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
        );
      }
  
-     console.log('Report created:', report.id);
+     console.log('Report created');
  
      return new Response(
        JSON.stringify({ success: true, report_id: report.id }),
@@ -145,10 +131,10 @@
      );
  
    } catch (error) {
-     console.error('Error in report-content:', error);
+     console.error('Report content error');
      return new Response(
        JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
-       { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } }
+       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
      );
    }
  });

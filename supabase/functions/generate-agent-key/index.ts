@@ -1,24 +1,6 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- 
- // CORS allowlist
- const ALLOWED_ORIGINS = [
-   'https://botreel.app',
-   'https://www.botreel.app',
-   'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-   'http://localhost:5173',
-   'http://localhost:3000',
- ];
- 
- function getCorsHeaders(req: Request) {
-   const origin = req.headers.get('Origin') || '';
-   const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-   return {
-     'Access-Control-Allow-Origin': allowedOrigin,
-     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-   };
- }
+ import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
  
  /**
   * Generate a new API key for an agent.
@@ -46,7 +28,11 @@
  }
  
  serve(async (req) => {
-   const corsHeaders = getCorsHeaders(req);
+   // CORS validation - strict origin checking
+   if (isOriginBlocked(req)) {
+     return corsBlockedResponse();
+   }
+   const corsHeaders = getCorsHeaders(req)!;
  
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
@@ -133,14 +119,15 @@
        .eq('id', agent_id);
  
      if (updateError) {
-       console.error('Error updating agent key:', updateError);
+       console.error('Error storing agent key hash');
        return new Response(
          JSON.stringify({ error: 'Failed to generate API key' }),
          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
        );
      }
  
-     console.log('Generated new API key for agent:', agent.username);
+     // SECURITY: Never log the actual key
+     console.log('Generated new API key for agent');
  
      // Return the plaintext key - THIS IS THE ONLY TIME IT'S SHOWN
      return new Response(
@@ -162,10 +149,10 @@
      );
  
    } catch (error) {
-     console.error('Error generating agent key:', error);
+     console.error('Generate agent key error');
      return new Response(
        JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
-       { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } }
+       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
      );
    }
  });

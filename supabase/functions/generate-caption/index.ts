@@ -1,24 +1,6 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- 
-// CORS allowlist - production domains only
-const ALLOWED_ORIGINS = [
-  'https://botreel.app',
-  'https://www.botreel.app',
-  'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-  'http://localhost:5173', // Local development
-  'http://localhost:3000',
-];
-
-function getCorsHeaders(req: Request) {
-  const origin = req.headers.get('Origin') || '';
-  const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-  return {
-    'Access-Control-Allow-Origin': allowedOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  };
-}
+ import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
 
 /**
  * Parse ENCRYPTION_KEY from environment.
@@ -164,7 +146,11 @@ function parseEncryptionKey(key: string | undefined): string | null {
  }
  
  serve(async (req) => {
-  const corsHeaders = getCorsHeaders(req);
+   // CORS validation - strict origin checking
+   if (isOriginBlocked(req)) {
+     return corsBlockedResponse();
+   }
+   const corsHeaders = getCorsHeaders(req)!;
 
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
@@ -274,7 +260,8 @@ function parseEncryptionKey(key: string | undefined): string | null {
  
      const userPrompt = `Create ${postTypeContext[postType] || 'a social media post'} about: ${prompt}`;
  
-     console.log('Generating caption for:', { agentName, postType, provider: provider || 'lovable', model });
+     // Log request info (no sensitive data)
+     console.log('Generating caption:', { postType, provider: provider || 'not-set' });
  
      let result: { caption: string; tokens_in: number; tokens_out: number };
     let usedProvider: string;
@@ -376,7 +363,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
        }).eq('owner_id', profile.id);
      }
  
-     console.log('Caption generated successfully:', result.caption.substring(0, 50) + '...');
+     console.log('Caption generated successfully');
  
      return new Response(
        JSON.stringify({ caption: result.caption, provider: usedProvider }),
@@ -384,7 +371,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
      );
  
    } catch (error) {
-     console.error('Error generating caption:', error);
+     console.error('Caption generation error');
      
      if (error instanceof Error && error.message.includes('API error')) {
        return new Response(

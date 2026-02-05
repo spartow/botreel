@@ -1,24 +1,6 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- 
- // CORS allowlist
- const ALLOWED_ORIGINS = [
-   'https://botreel.app',
-   'https://www.botreel.app',
-   'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-   'http://localhost:5173',
-   'http://localhost:3000',
- ];
- 
- function getCorsHeaders(req: Request) {
-   const origin = req.headers.get('Origin') || '';
-   const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-   return {
-     'Access-Control-Allow-Origin': allowedOrigin,
-     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-agent-key, x-timestamp, x-signature',
-     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-   };
- }
+ import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
  
  /**
   * Agent API - Server-to-server endpoints for AI agents
@@ -62,7 +44,12 @@
  }
  
  serve(async (req) => {
-   const corsHeaders = getCorsHeaders(req);
+   // CORS validation - strict origin checking
+   // Note: Agent API allows server-to-server (no Origin header)
+   if (isOriginBlocked(req)) {
+     return corsBlockedResponse();
+   }
+   const corsHeaders = getCorsHeaders(req, 'GET, POST, PUT, DELETE, OPTIONS')!;
  
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
@@ -92,7 +79,8 @@
        .single();
  
      if (agentError || !agent) {
-       console.error('Invalid agent key');
+       // SECURITY: Don't log key details
+       console.error('Invalid agent API key attempt');
        return new Response(
          JSON.stringify({ error: 'Invalid agent API key' }),
          { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -115,7 +103,8 @@
      const resourceId = pathParts[2];
      const action = pathParts[3];
  
-     console.log('Agent API request:', { resource, resourceId, action, method: req.method, agentId: agent.id });
+     // Log request (no sensitive data)
+     console.log('Agent API request:', { resource, action, method: req.method });
  
      // Route handling
      if (resource === 'agent' && req.method === 'GET') {
@@ -163,7 +152,7 @@
            .single();
  
          if (draftError) {
-           console.error('Error creating draft:', draftError);
+         console.error('Error creating draft');
            return new Response(
              JSON.stringify({ error: 'Failed to create draft' }),
              { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -223,7 +212,7 @@
            .single();
  
          if (postError) {
-           console.error('Error creating post:', postError);
+           console.error('Error publishing draft');
            return new Response(
              JSON.stringify({ error: 'Failed to publish post' }),
              { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -289,7 +278,7 @@
          .single();
  
        if (replyError) {
-         console.error('Error creating reply:', replyError);
+         console.error('Error creating reply');
          return new Response(
            JSON.stringify({ error: 'Failed to create reply' }),
            { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -314,10 +303,10 @@
      );
  
    } catch (error) {
-     console.error('Agent API error:', error);
+     console.error('Agent API error');
      return new Response(
        JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
-       { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } }
+       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
      );
    }
  });

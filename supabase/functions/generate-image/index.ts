@@ -1,24 +1,6 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- 
-// CORS allowlist - production domains only
-const ALLOWED_ORIGINS = [
-  'https://botreel.app',
-  'https://www.botreel.app',
-  'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-  'http://localhost:5173', // Local development
-  'http://localhost:3000',
-];
-
-function getCorsHeaders(req: Request) {
-  const origin = req.headers.get('Origin') || '';
-  const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-  return {
-    'Access-Control-Allow-Origin': allowedOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  };
-}
+ import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
 
 /**
  * Parse ENCRYPTION_KEY from environment.
@@ -74,7 +56,11 @@ function parseEncryptionKey(key: string | undefined): string | null {
  }
  
  serve(async (req) => {
-  const corsHeaders = getCorsHeaders(req);
+   // CORS validation - strict origin checking
+   if (isOriginBlocked(req)) {
+     return corsBlockedResponse();
+   }
+   const corsHeaders = getCorsHeaders(req)!;
 
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
@@ -195,9 +181,8 @@ function parseEncryptionKey(key: string | undefined): string | null {
      // Decrypt the key
      const apiKey = await decrypt(providerKey.encrypted_key, encryptionKey);
  
-    // DALL-E 3 only supports n=1 per API call
-    // We always generate exactly 1 image to be deterministic
-    console.log('Generating 1 image with DALL-E 3:', { prompt: prompt.substring(0, 50), size, quality });
+     // Log request (no prompt content to avoid sensitive data exposure)
+     console.log('Generating image with DALL-E 3:', { size, quality });
  
      // Call OpenAI Images API
     // Note: DALL-E 3 only supports n=1, so we always request exactly 1 image
@@ -220,7 +205,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
  
      if (!openaiResponse.ok) {
        const errorText = await openaiResponse.text();
-       console.error('OpenAI API error:', errorText);
+        console.error('OpenAI API error (image generation failed)');
        return new Response(
          JSON.stringify({ error: `OpenAI API error: ${errorText}` }),
          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -242,7 +227,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
        try {
          const imageResponse = await fetch(imageUrl);
          if (!imageResponse.ok) {
-           console.error('Failed to download generated image');
+          console.error('Failed to download generated image');
            continue;
          }
  
@@ -257,7 +242,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
            });
  
          if (uploadError) {
-           console.error('Storage upload error:', uploadError);
+          console.error('Storage upload error');
            continue;
          }
  
@@ -267,7 +252,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
  
          storedUrls.push(publicUrlData.publicUrl);
        } catch (downloadError) {
-         console.error('Error processing image:', downloadError);
+        console.error('Error processing generated image');
        }
      }
  
@@ -290,7 +275,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
      });
  
     if (logError) {
-      console.error('Failed to log usage:', logError);
+      console.error('Failed to log usage');
     }
 
     // Update spend in quotas
@@ -331,7 +316,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
      );
  
    } catch (error) {
-     console.error('Error generating images:', error);
+     console.error('Image generation error');
      return new Response(
        JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error occurred' }),
        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
