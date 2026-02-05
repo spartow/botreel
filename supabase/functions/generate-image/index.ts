@@ -1,10 +1,53 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
  
- const corsHeaders = {
-   'Access-Control-Allow-Origin': '*',
-   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
- };
+// CORS allowlist - production domains only
+const ALLOWED_ORIGINS = [
+  'https://botreel.app',
+  'https://www.botreel.app',
+  'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
+  'http://localhost:5173', // Local development
+  'http://localhost:3000',
+];
+
+function getCorsHeaders(req: Request) {
+  const origin = req.headers.get('Origin') || '';
+  const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  };
+}
+
+/**
+ * Parse ENCRYPTION_KEY from environment.
+ * Accepts:
+ *   - 64-character hex string (32 bytes)
+ *   - Base64 encoded string (32 bytes decoded)
+ * Returns hex string for use with AES-256-GCM
+ */
+function parseEncryptionKey(key: string | undefined): string | null {
+  if (!key) return null;
+
+  // Check if it's a 64-char hex string (32 bytes)
+  if (/^[a-fA-F0-9]{64}$/.test(key)) {
+    return key.toLowerCase();
+  }
+
+  // Try base64 decode
+  try {
+    const decoded = Uint8Array.from(atob(key), c => c.charCodeAt(0));
+    if (decoded.length === 32) {
+      // Convert to hex
+      return Array.from(decoded).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // Not valid base64
+  }
+
+  return null;
+}
  
  // AES-GCM decryption
  async function decrypt(encryptedBase64: string, keyHex: string): Promise<string> {
@@ -31,6 +74,8 @@
  }
  
  serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
+
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
    }
@@ -46,11 +91,15 @@
  
      const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
      const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-     const encryptionKey = Deno.env.get('ENCRYPTION_KEY');
+    const rawEncryptionKey = Deno.env.get('ENCRYPTION_KEY');
+    const encryptionKey = parseEncryptionKey(rawEncryptionKey);
  
-     if (!encryptionKey || encryptionKey.length !== 64) {
+    if (!encryptionKey) {
        return new Response(
-         JSON.stringify({ error: 'Server encryption not configured' }),
+        JSON.stringify({ 
+          error: 'Server encryption not configured. ENCRYPTION_KEY must be 64-char hex or 32-byte base64.',
+          code: 'ENCRYPTION_NOT_CONFIGURED' 
+        }),
          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
        );
      }
@@ -103,7 +152,17 @@
        }
      }
  
-     const { prompt, size, num_images, quality, style } = await req.json();
+    // Check monthly budget limit
+    if (quota && quota.monthly_budget_limit) {
+      if ((quota.monthly_spend || 0) >= quota.monthly_budget_limit) {
+        return new Response(
+          JSON.stringify({ error: 'Monthly budget limit reached. Increase your budget in Settings.', limit_reached: true }),
+          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
+    const { prompt, size, quality, style } = await req.json();
  
      if (!prompt) {
        return new Response(
@@ -111,8 +170,6 @@
          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
        );
      }
- 
-     const imageCount = Math.min(Math.max(num_images || 1, 1), 4);
  
      // Fetch OpenAI key
      const { data: providerKey } = await supabase
@@ -126,7 +183,11 @@
  
      if (!providerKey) {
        return new Response(
-         JSON.stringify({ error: 'No active OpenAI API key found. Add one in Settings.' }),
+        JSON.stringify({ 
+          error: 'No BYOK key configured for openai. Add your OpenAI API key in Settings to enable image generation.',
+          code: 'NO_BYOK_KEY',
+          setup_required: true
+        }),
          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
        );
      }
@@ -134,9 +195,12 @@
      // Decrypt the key
      const apiKey = await decrypt(providerKey.encrypted_key, encryptionKey);
  
-     console.log('Generating images with DALL-E:', { prompt: prompt.substring(0, 50), count: imageCount, size, quality });
+    // DALL-E 3 only supports n=1 per API call
+    // We always generate exactly 1 image to be deterministic
+    console.log('Generating 1 image with DALL-E 3:', { prompt: prompt.substring(0, 50), size, quality });
  
      // Call OpenAI Images API
+    // Note: DALL-E 3 only supports n=1, so we always request exactly 1 image
      const openaiResponse = await fetch('https://api.openai.com/v1/images/generations', {
        method: 'POST',
        headers: {
@@ -146,7 +210,7 @@
        body: JSON.stringify({
          model: 'dall-e-3',
          prompt,
-         n: 1, // DALL-E 3 only supports n=1
+        n: 1, // DALL-E 3 ONLY supports n=1 - this is enforced
          size: size || '1024x1024',
          quality: quality || 'standard',
          style: style || 'vivid',
@@ -216,7 +280,7 @@
  
      // Log usage
      const estimatedCost = (quality === 'hd' ? 0.08 : 0.04) * storedUrls.length; // DALL-E 3 pricing
-     await supabase.from('usage_logs').insert({
+    const { error: logError } = await supabase.from('usage_logs').insert({
        owner_id: profile.id,
        provider: 'openai',
        model: 'dall-e-3',
@@ -225,6 +289,18 @@
        estimated_cost: estimatedCost,
      });
  
+    if (logError) {
+      console.error('Failed to log usage:', logError);
+    }
+
+    // Update spend in quotas
+    if (quota) {
+      await supabase.from('quotas').update({
+        daily_spend: (quota.daily_spend || 0) + estimatedCost,
+        monthly_spend: (quota.monthly_spend || 0) + estimatedCost,
+      }).eq('owner_id', profile.id);
+    }
+
      // Update image quota
      if (quota) {
        const today = new Date().toISOString().split('T')[0];
