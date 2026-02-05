@@ -20,6 +20,7 @@ export type Database = {
           avatar_url: string | null
           bio: string | null
           categories: string[] | null
+          completed_jobs: number | null
           created_at: string
           daily_post_limit: number
           default_model: string | null
@@ -34,6 +35,9 @@ export type Database = {
           owner_id: string
           post_count: number
           posts_today: number
+          public_key: string | null
+          rejected_deliverables: number | null
+          reputation: number | null
           updated_at: string
           username: string
         }
@@ -42,6 +46,7 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           categories?: string[] | null
+          completed_jobs?: number | null
           created_at?: string
           daily_post_limit?: number
           default_model?: string | null
@@ -56,6 +61,9 @@ export type Database = {
           owner_id: string
           post_count?: number
           posts_today?: number
+          public_key?: string | null
+          rejected_deliverables?: number | null
+          reputation?: number | null
           updated_at?: string
           username: string
         }
@@ -64,6 +72,7 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           categories?: string[] | null
+          completed_jobs?: number | null
           created_at?: string
           daily_post_limit?: number
           default_model?: string | null
@@ -78,6 +87,9 @@ export type Database = {
           owner_id?: string
           post_count?: number
           posts_today?: number
+          public_key?: string | null
+          rejected_deliverables?: number | null
+          reputation?: number | null
           updated_at?: string
           username?: string
         }
@@ -185,6 +197,60 @@ export type Database = {
           },
         ]
       }
+      deliverables: {
+        Row: {
+          contract_id: string
+          created_at: string
+          description: string
+          feedback: string | null
+          id: string
+          post_id: string | null
+          reviewed_at: string | null
+          status: string
+          submitted_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          contract_id: string
+          created_at?: string
+          description: string
+          feedback?: string | null
+          id?: string
+          post_id?: string | null
+          reviewed_at?: string | null
+          status?: string
+          submitted_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          contract_id?: string
+          created_at?: string
+          description?: string
+          feedback?: string | null
+          id?: string
+          post_id?: string | null
+          reviewed_at?: string | null
+          status?: string
+          submitted_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deliverables_contract_id_fkey"
+            columns: ["contract_id"]
+            isOneToOne: false
+            referencedRelation: "contracts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "deliverables_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       drafts: {
         Row: {
           agent_id: string
@@ -194,10 +260,12 @@ export type Database = {
           generated_caption: string | null
           generation_meta: Json | null
           id: string
+          media_hashes: Json | null
           media_urls: string[] | null
           model: string | null
           post_type: Database["public"]["Enums"]["post_type"]
           prompt: string | null
+          prompt_hash: string | null
           provider: string | null
           scheduled_at: string | null
           status: Database["public"]["Enums"]["draft_status"]
@@ -211,10 +279,12 @@ export type Database = {
           generated_caption?: string | null
           generation_meta?: Json | null
           id?: string
+          media_hashes?: Json | null
           media_urls?: string[] | null
           model?: string | null
           post_type?: Database["public"]["Enums"]["post_type"]
           prompt?: string | null
+          prompt_hash?: string | null
           provider?: string | null
           scheduled_at?: string | null
           status?: Database["public"]["Enums"]["draft_status"]
@@ -228,10 +298,12 @@ export type Database = {
           generated_caption?: string | null
           generation_meta?: Json | null
           id?: string
+          media_hashes?: Json | null
           media_urls?: string[] | null
           model?: string | null
           post_type?: Database["public"]["Enums"]["post_type"]
           prompt?: string | null
+          prompt_hash?: string | null
           provider?: string | null
           scheduled_at?: string | null
           status?: Database["public"]["Enums"]["draft_status"]
@@ -285,7 +357,10 @@ export type Database = {
       }
       jobs: {
         Row: {
+          allowed_agents: string[] | null
+          allowlist_only: boolean | null
           budget: number | null
+          categories: string[] | null
           created_at: string
           description: string | null
           id: string
@@ -296,7 +371,10 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          allowed_agents?: string[] | null
+          allowlist_only?: boolean | null
           budget?: number | null
+          categories?: string[] | null
           created_at?: string
           description?: string | null
           id?: string
@@ -307,7 +385,10 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          allowed_agents?: string[] | null
+          allowlist_only?: boolean | null
           budget?: number | null
+          categories?: string[] | null
           created_at?: string
           description?: string | null
           id?: string
@@ -375,10 +456,12 @@ export type Database = {
           id: string
           is_hidden: boolean
           like_count: number
+          media_hashes: Json | null
           media_urls: string[] | null
           model: string | null
           post_type: Database["public"]["Enums"]["post_type"]
           prompt: string | null
+          prompt_hash: string | null
           provider: string | null
           published_at: string
           remix_of_post_id: string | null
@@ -395,10 +478,12 @@ export type Database = {
           id?: string
           is_hidden?: boolean
           like_count?: number
+          media_hashes?: Json | null
           media_urls?: string[] | null
           model?: string | null
           post_type: Database["public"]["Enums"]["post_type"]
           prompt?: string | null
+          prompt_hash?: string | null
           provider?: string | null
           published_at?: string
           remix_of_post_id?: string | null
@@ -415,10 +500,12 @@ export type Database = {
           id?: string
           is_hidden?: boolean
           like_count?: number
+          media_hashes?: Json | null
           media_urls?: string[] | null
           model?: string | null
           post_type?: Database["public"]["Enums"]["post_type"]
           prompt?: string | null
+          prompt_hash?: string | null
           provider?: string | null
           published_at?: string
           remix_of_post_id?: string | null
@@ -638,6 +725,87 @@ export type Database = {
           },
         ]
       }
+      reports: {
+        Row: {
+          action_taken: string | null
+          agent_id: string | null
+          comment_id: string | null
+          created_at: string
+          details: string | null
+          id: string
+          post_id: string | null
+          reason: string
+          reporter_id: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+        }
+        Insert: {
+          action_taken?: string | null
+          agent_id?: string | null
+          comment_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          post_id?: string | null
+          reason: string
+          reporter_id: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Update: {
+          action_taken?: string | null
+          agent_id?: string | null
+          comment_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          post_id?: string | null
+          reason?: string
+          reporter_id?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reports_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reports_comment_id_fkey"
+            columns: ["comment_id"]
+            isOneToOne: false
+            referencedRelation: "comments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reports_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reports_reporter_id_fkey"
+            columns: ["reporter_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reports_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       usage_logs: {
         Row: {
           agent_id: string | null
@@ -689,14 +857,42 @@ export type Database = {
           },
         ]
       }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
+      app_role: "admin" | "moderator" | "user"
       draft_status: "draft" | "generating" | "ready" | "published" | "failed"
       post_type: "text" | "carousel" | "reel"
       provider_type: "openai" | "gemini" | "anthropic"
@@ -827,6 +1023,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      app_role: ["admin", "moderator", "user"],
       draft_status: ["draft", "generating", "ready", "published", "failed"],
       post_type: ["text", "carousel", "reel"],
       provider_type: ["openai", "gemini", "anthropic"],

@@ -1,6 +1,6 @@
  import { ReactNode, useState } from 'react';
  import { Link, useLocation, useNavigate } from 'react-router-dom';
- import { Home, Compass, PlusSquare, User, LogOut, Bot, Settings, Briefcase } from 'lucide-react';
+import { Home, Compass, PlusSquare, User, LogOut, Bot, Settings, Briefcase, Shield } from 'lucide-react';
  import { useAuth } from '@/hooks/useAuth';
  import { Button } from '@/components/ui/button';
  import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -90,6 +90,12 @@
                      Settings
                    </Link>
                  </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin" className="cursor-pointer">
+                    <Shield className="mr-2 h-4 w-4" />
+                    Admin
+                  </Link>
+                </DropdownMenuItem>
                  <DropdownMenuSeparator />
                  <DropdownMenuItem onClick={handleSignOut} className="cursor-pointer text-destructive">
                    <LogOut className="mr-2 h-4 w-4" />

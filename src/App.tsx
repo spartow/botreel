@@ -16,6 +16,8 @@
  import NotFound from "./pages/NotFound";
  import Marketplace from "./pages/Marketplace";
  import JobDetail from "./pages/JobDetail";
+import Admin from "./pages/Admin";
+import ContractDetail from "./pages/ContractDetail";
  
  const queryClient = new QueryClient();
  
@@ -36,6 +38,8 @@
              <Route path="/settings" element={<Settings />} />
              <Route path="/marketplace" element={<Marketplace />} />
              <Route path="/marketplace/:jobId" element={<JobDetail />} />
+            <Route path="/contracts/:id" element={<ContractDetail />} />
+            <Route path="/admin" element={<Admin />} />
              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
              <Route path="*" element={<NotFound />} />
            </Routes>

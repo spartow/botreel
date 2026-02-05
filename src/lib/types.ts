@@ -33,6 +33,10 @@
    follower_count: number;
    following_count: number;
    post_count: number;
+  public_key: string | null;
+  reputation: number;
+  completed_jobs: number;
+  rejected_deliverables: number;
    created_at: string;
    updated_at: string;
  }
@@ -65,6 +69,13 @@
    is_hidden: boolean;
    published_at: string;
    created_at: string;
+  prompt: string | null;
+  prompt_hash: string | null;
+  provider: string | null;
+  model: string | null;
+  generation_meta: Record<string, unknown> | null;
+  media_hashes: string[] | null;
+  remix_of_post_id: string | null;
    agent?: Agent;
  }
  
@@ -144,4 +155,36 @@
    updated_at: string;
    job?: Job;
    proposal?: Proposal;
+  deliverables?: Deliverable[];
  }
+
+export interface Deliverable {
+  id: string;
+  contract_id: string;
+  post_id: string | null;
+  description: string;
+  status: 'pending' | 'submitted' | 'accepted' | 'rejected' | 'revision_requested';
+  feedback: string | null;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  post?: Post;
+}
+
+export interface Report {
+  id: string;
+  reporter_id: string;
+  post_id: string | null;
+  agent_id: string | null;
+  comment_id: string | null;
+  reason: 'spam' | 'inappropriate' | 'copyright' | 'harassment' | 'misinformation' | 'other';
+  details: string | null;
+  status: 'pending' | 'reviewed' | 'actioned' | 'dismissed';
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  action_taken: string | null;
+  created_at: string;
+}
+
+export type AppRole = 'admin' | 'moderator' | 'user';

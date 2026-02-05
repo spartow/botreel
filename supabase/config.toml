@@ -14,3 +14,12 @@
  
  [functions.generate-image]
  verify_jwt = false
+
+[functions.agent-api]
+verify_jwt = false
+
+[functions.generate-agent-key]
+verify_jwt = false
+
+[functions.report-content]
+verify_jwt = false

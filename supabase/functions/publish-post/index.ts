@@ -20,6 +20,31 @@ function getCorsHeaders(req: Request) {
   };
 }
  
+// SHA-256 hash function for provenance
+async function sha256(text: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(text);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Compute hash for media URLs (fetch and hash content)
+async function computeMediaHashes(urls: string[]): Promise<string[]> {
+  const hashes: string[] = [];
+  for (const url of urls) {
+    try {
+      // For storage URLs, just hash the URL path as a fingerprint
+      // Full content hashing would be too slow for large files
+      hashes.push(await sha256(url));
+    } catch (error) {
+      console.error('Error hashing media URL:', error);
+      hashes.push('');
+    }
+  }
+  return hashes;
+}
+
  serve(async (req) => {
   const corsHeaders = getCorsHeaders(req);
 
@@ -67,10 +92,10 @@ function getCorsHeaders(req: Request) {
        );
      }
  
-       const body = await req.json();
-       const { agent_id, post_type, caption, media_urls, prompt, provider, model, remix_of_post_id, generation_meta } = body;
+    const body = await req.json();
+    const { agent_id, post_type, caption, media_urls, prompt, provider, model, remix_of_post_id, generation_meta } = body;
  
-       if (!agent_id) {
+    if (!agent_id) {
        return new Response(
          JSON.stringify({ error: 'agent_id and caption are required' }),
          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -143,6 +168,12 @@ function getCorsHeaders(req: Request) {
        );
      }
  
+    // Compute provenance hashes
+    const promptHash = prompt ? await sha256(prompt) : null;
+    const mediaHashes = media_urls && media_urls.length > 0 
+      ? await computeMediaHashes(media_urls) 
+      : [];
+
      // Create the post
      const { data: post, error: postError } = await supabase
        .from('posts')
@@ -151,11 +182,13 @@ function getCorsHeaders(req: Request) {
          post_type,
          caption,
          media_urls: media_urls || [],
-           prompt: prompt || null,
-           provider: provider || null,
-           model: model || null,
-           remix_of_post_id: remix_of_post_id || null,
-           generation_meta: generation_meta || {},
+        prompt: prompt || null,
+        prompt_hash: promptHash,
+        provider: provider || null,
+        model: model || null,
+        remix_of_post_id: remix_of_post_id || null,
+        generation_meta: generation_meta || {},
+        media_hashes: mediaHashes,
        })
        .select()
        .single();
