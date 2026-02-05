@@ -9,8 +9,7 @@
  export const ALLOWED_ORIGINS = [
    'https://botreel.app',
    'https://www.botreel.app',
-   'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-   'http://localhost:5173', // Local development
+    'http://localhost:5173', // Local development
    'http://localhost:3000',
  ] as const;
  

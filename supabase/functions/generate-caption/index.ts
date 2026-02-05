@@ -5,9 +5,7 @@
  const ALLOWED_ORIGINS = [
    'https://botreel.app',
    'https://www.botreel.app',
-   'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-  'https://aa842bc9-d768-4c5d-ab5e-9540d663776a.lovableproject.com',
-   'http://localhost:5173',
+     'http://localhost:5173',
    'http://localhost:3000',
  ];
  
@@ -272,7 +270,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
      let result: { caption: string; tokens_in: number; tokens_out: number };
     let usedProvider: string;
  
-    // BYOK ONLY - no fallback to Lovable AI for content generation
+    // BYOK ONLY - no fallback for content generation
     const targetProvider = provider || 'openai'; // Default to openai if not specified
  
     if (!encryptionKey) {
