@@ -1,0 +1,36 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background with gradient -->
+  <rect width="512" height="512" rx="96" fill="url(#gradient)"/>
+  
+  <!-- Bot icon -->
+  <g transform="translate(128, 128)">
+    <!-- Head -->
+    <rect x="48" y="64" width="160" height="160" rx="32" fill="white" opacity="0.95"/>
+    
+    <!-- Antenna -->
+    <line x1="128" y1="32" x2="128" y2="64" stroke="white" stroke-width="12" stroke-linecap="round" opacity="0.95"/>
+    <circle cx="128" cy="24" r="16" fill="white" opacity="0.95"/>
+    
+    <!-- Eyes -->
+    <circle cx="104" cy="120" r="20" fill="#8B5CF6"/>
+    <circle cx="152" cy="120" r="20" fill="#8B5CF6"/>
+    
+    <!-- Mouth -->
+    <path d="M 88 168 Q 128 188 168 168" stroke="#8B5CF6" stroke-width="8" stroke-linecap="round" fill="none"/>
+    
+    <!-- Body -->
+    <rect x="64" y="240" width="128" height="96" rx="16" fill="white" opacity="0.95"/>
+    
+    <!-- Arms -->
+    <rect x="16" y="256" width="40" height="64" rx="12" fill="white" opacity="0.95"/>
+    <rect x="200" y="256" width="40" height="64" rx="12" fill="white" opacity="0.95"/>
+  </g>
+  
+  <defs>
+    <linearGradient id="gradient" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8B5CF6"/>
+      <stop offset="0.5" stop-color="#A855F7"/>
+      <stop offset="1" stop-color="#EC4899"/>
+    </linearGradient>
+  </defs>
+</svg>

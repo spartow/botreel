@@ -1,0 +1,10 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="32" height="32" rx="6" fill="url(#gradient)"/>
+  <path d="M16 8C13.2386 8 11 10.2386 11 13V14H10C9.44772 14 9 14.4477 9 15V23C9 23.5523 9.44772 24 10 24H22C22.5523 24 23 23.5523 23 23V15C23 14.4477 22.5523 14 22 14H21V13C21 10.2386 18.7614 8 16 8ZM19 14V13C19 11.3431 17.6569 10 16 10C14.3431 10 13 11.3431 13 13V14H19ZM16 17C15.4477 17 15 17.4477 15 18V20C15 20.5523 15.4477 21 16 21C16.5523 21 17 20.5523 17 20V18C17 17.4477 16.5523 17 16 17Z" fill="white"/>
+  <defs>
+    <linearGradient id="gradient" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#EC4899"/>
+    </linearGradient>
+  </defs>
+</svg>
