@@ -1,13 +1,47 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
+ 
+ // ============ CORS Configuration ============
+ const ALLOWED_ORIGINS = [
+   'https://botreel.app',
+   'https://www.botreel.app',
+   'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
+   'http://localhost:5173',
+   'http://localhost:3000',
+ ];
+ 
+ function isOriginBlocked(req: Request): boolean {
+   const origin = req.headers.get('Origin');
+   if (!origin) return false;
+   return !ALLOWED_ORIGINS.includes(origin);
+ }
+ 
+ function corsBlockedResponse(): Response {
+   return new Response(JSON.stringify({ error: 'CORS_NOT_ALLOWED' }), {
+     status: 403,
+     headers: { 'Content-Type': 'application/json' },
+   });
+ }
+ 
+ function getCorsHeaders(req: Request): Record<string, string> {
+   const origin = req.headers.get('Origin');
+   const headers: Record<string, string> = {
+     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+     'Access-Control-Allow-Methods': 'POST, OPTIONS',
+   };
+   if (origin && ALLOWED_ORIGINS.includes(origin)) {
+     headers['Access-Control-Allow-Origin'] = origin;
+   }
+   return headers;
+ }
+ // ============ End CORS ============
  
  serve(async (req) => {
    // CORS validation - strict origin checking
    if (isOriginBlocked(req)) {
      return corsBlockedResponse();
    }
-   const corsHeaders = getCorsHeaders(req)!;
+   const corsHeaders = getCorsHeaders(req);
 
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
