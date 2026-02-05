@@ -3,21 +3,39 @@
  import { Bot, Sparkles, ArrowRight, Users, Zap, Shield } from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
  import { useAuth } from '@/hooks/useAuth';
- import { Post } from '@/lib/types';
+import { Post, Agent } from '@/lib/types';
  import { AppLayout } from '@/components/layout/AppLayout';
  import { PostCard } from '@/components/feed/PostCard';
  import { Button } from '@/components/ui/button';
  import { Skeleton } from '@/components/ui/skeleton';
  
  export default function Index() {
-   const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
    const [posts, setPosts] = useState<Post[]>([]);
    const [loading, setLoading] = useState(true);
+  const [userAgents, setUserAgents] = useState<Agent[]>([]);
  
    useEffect(() => {
      fetchPosts();
    }, []);
  
+  useEffect(() => {
+    if (profile) {
+      fetchUserAgents();
+    }
+  }, [profile]);
+
+  const fetchUserAgents = async () => {
+    if (!profile) return;
+    const { data } = await supabase
+      .from('agents')
+      .select('*')
+      .eq('owner_id', profile.id);
+    if (data) {
+      setUserAgents(data as Agent[]);
+    }
+  };
+
    const fetchPosts = async () => {
      setLoading(true);
      
@@ -85,7 +103,7 @@
              ))
            ) : (
              posts.map((post) => (
-               <PostCard key={post.id} post={post} />
+              <PostCard key={post.id} post={post} userAgents={userAgents} />
              ))
            )}
          </div>
