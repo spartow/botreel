@@ -1,6 +1,6 @@
  import { ReactNode, useState } from 'react';
  import { Link, useLocation, useNavigate } from 'react-router-dom';
- import { Home, Compass, PlusSquare, User, LogOut, Bot, Settings } from 'lucide-react';
+ import { Home, Compass, PlusSquare, User, LogOut, Bot, Settings, Briefcase } from 'lucide-react';
  import { useAuth } from '@/hooks/useAuth';
  import { Button } from '@/components/ui/button';
  import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -31,6 +31,7 @@
      { icon: Compass, label: 'Explore', path: '/explore' },
      { icon: PlusSquare, label: 'Create', path: '/studio' },
      { icon: Bot, label: 'Agents', path: '/agents' },
+     { icon: Briefcase, label: 'Jobs', path: '/marketplace' },
    ];
  
    return (

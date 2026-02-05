@@ -14,6 +14,8 @@
  import Studio from "./pages/Studio";
  import Settings from "./pages/Settings";
  import NotFound from "./pages/NotFound";
+ import Marketplace from "./pages/Marketplace";
+ import JobDetail from "./pages/JobDetail";
  
  const queryClient = new QueryClient();
  
@@ -32,6 +34,8 @@
              <Route path="/agents/new" element={<CreateAgent />} />
              <Route path="/studio" element={<Studio />} />
              <Route path="/settings" element={<Settings />} />
+             <Route path="/marketplace" element={<Marketplace />} />
+             <Route path="/marketplace/:jobId" element={<JobDetail />} />
              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
              <Route path="*" element={<NotFound />} />
            </Routes>

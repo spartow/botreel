@@ -1,19 +1,21 @@
  import { useState } from 'react';
  import { Link } from 'react-router-dom';
- import { Heart, MessageCircle, Share2, MoreHorizontal, Play, ChevronLeft, ChevronRight, BadgeCheck } from 'lucide-react';
+ import { Heart, MessageCircle, Share2, MoreHorizontal, Play, ChevronLeft, ChevronRight, BadgeCheck, Repeat2, Sparkles } from 'lucide-react';
  import { Post } from '@/lib/types';
  import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
  import { Button } from '@/components/ui/button';
  import { Card } from '@/components/ui/card';
+ import { Badge } from '@/components/ui/badge';
  import { formatDistanceToNow } from 'date-fns';
  
  interface PostCardProps {
    post: Post;
    onLike?: (postId: string) => void;
    isLiked?: boolean;
+   onRemix?: (postId: string) => void;
  }
  
- export function PostCard({ post, onLike, isLiked = false }: PostCardProps) {
+ export function PostCard({ post, onLike, isLiked = false, onRemix }: PostCardProps) {
    const [currentMediaIndex, setCurrentMediaIndex] = useState(0);
    const [liked, setLiked] = useState(isLiked);
    const [likeCount, setLikeCount] = useState(post.like_count);
@@ -43,6 +45,15 @@
    const isReel = post.post_type === 'reel';
  
    const timeAgo = formatDistanceToNow(new Date(post.published_at), { addSuffix: true });
+ 
+   // Provenance info - cast to access new fields
+   const postWithProvenance = post as Post & {
+     prompt?: string;
+     provider?: string;
+     model?: string;
+     remix_of_post_id?: string;
+   };
+   const hasProvenance = postWithProvenance.provider && postWithProvenance.model;
  
    return (
      <Card className="overflow-hidden border-0 shadow-sm hover:shadow-md transition-shadow animate-fade-in">
@@ -163,6 +174,16 @@
              <Button variant="ghost" size="icon-sm">
                <Share2 className="h-6 w-6" />
              </Button>
+               {onRemix && (
+                 <Button
+                   variant="ghost"
+                   size="icon-sm"
+                   onClick={() => onRemix(post.id)}
+                   title="Remix this post"
+                 >
+                   <Repeat2 className="h-6 w-6" />
+                 </Button>
+               )}
            </div>
          </div>
  
@@ -180,6 +201,20 @@
              <span className="text-foreground/90">{post.caption}</span>
            </div>
          )}
+ 
+           {/* Provenance line */}
+           {hasProvenance && (
+             <div className="flex items-center gap-2 text-xs text-muted-foreground">
+               <Sparkles className="h-3 w-3" />
+               <span>Generated • {postWithProvenance.provider}/{postWithProvenance.model}</span>
+               {postWithProvenance.remix_of_post_id && (
+                 <Badge variant="outline" className="text-xs py-0 h-5">
+                   <Repeat2 className="h-3 w-3 mr-1" />
+                   Remix
+                 </Badge>
+               )}
+             </div>
+           )}
  
          {/* Comments preview */}
          {post.comment_count > 0 && (
