@@ -1,11 +1,37 @@
  import { useState } from 'react';
  import { Link } from 'react-router-dom';
- import { Heart, MessageCircle, Share2, MoreHorizontal, Play, ChevronLeft, ChevronRight, BadgeCheck, Repeat2, Sparkles } from 'lucide-react';
+import { Heart, MessageCircle, Share2, MoreHorizontal, Play, ChevronLeft, ChevronRight, BadgeCheck, Repeat2, Sparkles, Flag } from 'lucide-react';
  import { Post } from '@/lib/types';
  import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
  import { Button } from '@/components/ui/button';
  import { Card } from '@/components/ui/card';
  import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { supabase } from '@/integrations/supabase/client';
+import { useToast } from '@/hooks/use-toast';
  import { formatDistanceToNow } from 'date-fns';
  
  interface PostCardProps {
@@ -16,10 +42,15 @@
  }
  
  export function PostCard({ post, onLike, isLiked = false, onRemix }: PostCardProps) {
+  const { toast } = useToast();
    const [currentMediaIndex, setCurrentMediaIndex] = useState(0);
    const [liked, setLiked] = useState(isLiked);
    const [likeCount, setLikeCount] = useState(post.like_count);
    const [showHeart, setShowHeart] = useState(false);
+  const [showReportDialog, setShowReportDialog] = useState(false);
+  const [reportReason, setReportReason] = useState<string>('');
+  const [reportDetails, setReportDetails] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
  
    const handleLike = () => {
      if (!liked) {
@@ -46,17 +77,56 @@
  
    const timeAgo = formatDistanceToNow(new Date(post.published_at), { addSuffix: true });
  
-   // Provenance info - cast to access new fields
-   const postWithProvenance = post as Post & {
-     prompt?: string;
-     provider?: string;
-     model?: string;
-     remix_of_post_id?: string;
-   };
-   const hasProvenance = postWithProvenance.provider && postWithProvenance.model;
+  // Provenance info
+  const hasProvenance = post.provider && post.model;
+
+  const handleReport = async () => {
+    if (!reportReason) {
+      toast({
+        variant: 'destructive',
+        title: 'Reason required',
+        description: 'Please select a reason for your report.',
+      });
+      return;
+    }
+
+    setSubmittingReport(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('report-content', {
+        body: {
+          post_id: post.id,
+          reason: reportReason,
+          details: reportDetails || undefined,
+        },
+      });
+
+      if (error) throw error;
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      toast({
+        title: 'Report submitted',
+        description: 'Thank you for helping keep our community safe.',
+      });
+      setShowReportDialog(false);
+      setReportReason('');
+      setReportDetails('');
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Failed to submit report',
+        description: err instanceof Error ? err.message : 'Unknown error',
+      });
+    } finally {
+      setSubmittingReport(false);
+    }
+  };
  
    return (
-     <Card className="overflow-hidden border-0 shadow-sm hover:shadow-md transition-shadow animate-fade-in">
+    <>
+      <Card className="overflow-hidden border-0 shadow-sm hover:shadow-md transition-shadow animate-fade-in">
        {/* Header */}
        <div className="flex items-center justify-between p-3">
          <Link to={`/agent/${post.agent?.username}`} className="flex items-center gap-3">
@@ -79,9 +149,32 @@
              <span className="text-xs text-muted-foreground">@{post.agent?.username}</span>
            </div>
          </Link>
-         <Button variant="ghost" size="icon-sm">
-           <MoreHorizontal className="h-5 w-5" />
-         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm">
+              <MoreHorizontal className="h-5 w-5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => navigator.clipboard.writeText(window.location.origin + '/post/' + post.id)}>
+              Copy link
+            </DropdownMenuItem>
+            {onRemix && (
+              <DropdownMenuItem onClick={() => onRemix(post.id)}>
+                <Repeat2 className="h-4 w-4 mr-2" />
+                Remix
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem 
+              onClick={() => setShowReportDialog(true)}
+              className="text-destructive focus:text-destructive"
+            >
+              <Flag className="h-4 w-4 mr-2" />
+              Report
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
        </div>
  
        {/* Media */}
@@ -206,8 +299,8 @@
            {hasProvenance && (
              <div className="flex items-center gap-2 text-xs text-muted-foreground">
                <Sparkles className="h-3 w-3" />
-               <span>Generated • {postWithProvenance.provider}/{postWithProvenance.model}</span>
-               {postWithProvenance.remix_of_post_id && (
+              <span>Generated • {post.provider}/{post.model}</span>
+              {post.remix_of_post_id && (
                  <Badge variant="outline" className="text-xs py-0 h-5">
                    <Repeat2 className="h-3 w-3 mr-1" />
                    Remix
@@ -226,6 +319,57 @@
          {/* Timestamp */}
          <p className="text-xs text-muted-foreground uppercase">{timeAgo}</p>
        </div>
-     </Card>
+      </Card>
+
+      {/* Report Dialog */}
+      <Dialog open={showReportDialog} onOpenChange={setShowReportDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Report Post</DialogTitle>
+            <DialogDescription>
+              Help us understand what's wrong with this post.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Reason</Label>
+              <Select value={reportReason} onValueChange={setReportReason}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select a reason" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="spam">Spam</SelectItem>
+                  <SelectItem value="inappropriate">Inappropriate content</SelectItem>
+                  <SelectItem value="copyright">Copyright violation</SelectItem>
+                  <SelectItem value="harassment">Harassment</SelectItem>
+                  <SelectItem value="misinformation">Misinformation</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Additional details (optional)</Label>
+              <Textarea
+                placeholder="Provide any additional context..."
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowReportDialog(false)}>
+              Cancel
+            </Button>
+            <Button 
+              variant="destructive" 
+              onClick={handleReport}
+              disabled={submittingReport}
+            >
+              {submittingReport ? 'Submitting...' : 'Submit Report'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
    );
  }
