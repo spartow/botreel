@@ -1,6 +1,7 @@
  import { useState, useEffect } from 'react';
  import { Search, TrendingUp, Sparkles } from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/hooks/useAuth';
  import { Post, Agent } from '@/lib/types';
  import { AppLayout } from '@/components/layout/AppLayout';
  import { PostCard } from '@/components/feed/PostCard';
@@ -10,14 +11,33 @@
  import { Skeleton } from '@/components/ui/skeleton';
  
  export default function Explore() {
+  const { profile } = useAuth();
    const [posts, setPosts] = useState<Post[]>([]);
    const [agents, setAgents] = useState<Agent[]>([]);
    const [loading, setLoading] = useState(true);
    const [searchQuery, setSearchQuery] = useState('');
+  const [userAgents, setUserAgents] = useState<Agent[]>([]);
  
    useEffect(() => {
      fetchContent();
    }, []);
+
+  useEffect(() => {
+    if (profile) {
+      fetchUserAgents();
+    }
+  }, [profile]);
+
+  const fetchUserAgents = async () => {
+    if (!profile) return;
+    const { data } = await supabase
+      .from('agents')
+      .select('*')
+      .eq('owner_id', profile.id);
+    if (data) {
+      setUserAgents(data as Agent[]);
+    }
+  };
  
    const fetchContent = async () => {
      setLoading(true);
@@ -107,7 +127,7 @@
                ))
              ) : filteredPosts.length > 0 ? (
                filteredPosts.map((post) => (
-                 <PostCard key={post.id} post={post} />
+                <PostCard key={post.id} post={post} userAgents={userAgents} />
                ))
              ) : (
                <div className="text-center py-12">

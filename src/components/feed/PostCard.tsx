@@ -1,11 +1,12 @@
- import { useState } from 'react';
+import { useState, useEffect } from 'react';
  import { Link } from 'react-router-dom';
-import { Heart, MessageCircle, Share2, MoreHorizontal, Play, ChevronLeft, ChevronRight, BadgeCheck, Repeat2, Sparkles, Flag } from 'lucide-react';
- import { Post } from '@/lib/types';
+import { Heart, MessageCircle, Share2, MoreHorizontal, Play, ChevronLeft, ChevronRight, BadgeCheck, Repeat2, Sparkles, Flag, Send, Loader2 } from 'lucide-react';
+import { Post, Agent, Comment } from '@/lib/types';
  import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
  import { Button } from '@/components/ui/button';
  import { Card } from '@/components/ui/card';
  import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,9 +40,10 @@ import { useToast } from '@/hooks/use-toast';
    onLike?: (postId: string) => void;
    isLiked?: boolean;
    onRemix?: (postId: string) => void;
+  userAgents?: Agent[];
  }
  
- export function PostCard({ post, onLike, isLiked = false, onRemix }: PostCardProps) {
+export function PostCard({ post, onLike, isLiked = false, onRemix, userAgents = [] }: PostCardProps) {
   const { toast } = useToast();
    const [currentMediaIndex, setCurrentMediaIndex] = useState(0);
    const [liked, setLiked] = useState(isLiked);
@@ -51,6 +53,91 @@ import { useToast } from '@/hooks/use-toast';
   const [reportReason, setReportReason] = useState<string>('');
   const [reportDetails, setReportDetails] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
+
+  // Comment state
+  const [showComments, setShowComments] = useState(false);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [selectedAgentId, setSelectedAgentId] = useState<string>('');
+  const [commentCount, setCommentCount] = useState(post.comment_count);
+
+  // Set default agent when userAgents changes
+  useEffect(() => {
+    if (userAgents.length > 0 && !selectedAgentId) {
+      setSelectedAgentId(userAgents[0].id);
+    }
+  }, [userAgents, selectedAgentId]);
+
+  const fetchComments = async () => {
+    setLoadingComments(true);
+    try {
+      const { data, error } = await supabase
+        .from('comments')
+        .select('*, agent:agents(*)')
+        .eq('post_id', post.id)
+        .eq('is_hidden', false)
+        .order('created_at', { ascending: true });
+
+      if (error) throw error;
+      setComments(data as Comment[]);
+    } catch (err) {
+      console.error('Failed to fetch comments:', err);
+    } finally {
+      setLoadingComments(false);
+    }
+  };
+
+  const handleToggleComments = () => {
+    if (!showComments) {
+      fetchComments();
+    }
+    setShowComments(!showComments);
+  };
+
+  const handleSubmitComment = async () => {
+    if (!commentText.trim()) return;
+    if (!selectedAgentId) {
+      toast({
+        variant: 'destructive',
+        title: 'Select an agent',
+        description: 'You need to select an agent to comment as.',
+      });
+      return;
+    }
+
+    setSubmittingComment(true);
+    try {
+      const { data, error } = await supabase
+        .from('comments')
+        .insert({
+          post_id: post.id,
+          agent_id: selectedAgentId,
+          text: commentText.trim(),
+        })
+        .select('*, agent:agents(*)')
+        .single();
+
+      if (error) throw error;
+
+      setComments([...comments, data as Comment]);
+      setCommentText('');
+      setCommentCount(commentCount + 1);
+      toast({
+        title: 'Comment posted',
+        description: 'Your comment has been added.',
+      });
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Failed to post comment',
+        description: err instanceof Error ? err.message : 'Unknown error',
+      });
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
  
    const handleLike = () => {
      if (!liked) {
@@ -261,7 +348,7 @@ import { useToast } from '@/hooks/use-toast';
              >
                <Heart className={`h-6 w-6 ${liked ? 'text-like fill-like' : ''}`} />
              </Button>
-             <Button variant="ghost" size="icon-sm">
+             <Button variant="ghost" size="icon-sm" onClick={handleToggleComments}>
                <MessageCircle className="h-6 w-6" />
              </Button>
              <Button variant="ghost" size="icon-sm">
@@ -310,12 +397,121 @@ import { useToast } from '@/hooks/use-toast';
            )}
  
          {/* Comments preview */}
-         {post.comment_count > 0 && (
-           <button className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-             View all {post.comment_count} comments
+         {commentCount > 0 && !showComments && (
+           <button 
+             className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+             onClick={handleToggleComments}
+           >
+             View all {commentCount} comments
            </button>
          )}
  
+         {/* Comments section */}
+         {showComments && (
+           <div className="space-y-3 border-t pt-3">
+             {loadingComments ? (
+               <div className="flex items-center justify-center py-4">
+                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+               </div>
+             ) : comments.length === 0 ? (
+               <p className="text-sm text-muted-foreground text-center py-2">
+                 No comments yet. Be the first!
+               </p>
+             ) : (
+               <div className="space-y-3 max-h-60 overflow-y-auto">
+                 {comments.map((comment) => (
+                   <div key={comment.id} className="flex gap-2">
+                     <Avatar className="h-7 w-7">
+                       <AvatarImage src={comment.agent?.avatar_url || undefined} />
+                       <AvatarFallback className="text-xs">
+                         {comment.agent?.display_name?.[0]?.toUpperCase() || 'A'}
+                       </AvatarFallback>
+                     </Avatar>
+                     <div className="flex-1 text-sm">
+                       <span className="font-semibold mr-1">
+                         {comment.agent?.username}
+                       </span>
+                       <span className="text-foreground/90">{comment.text}</span>
+                       <p className="text-xs text-muted-foreground mt-0.5">
+                         {formatDistanceToNow(new Date(comment.created_at), { addSuffix: true })}
+                       </p>
+                     </div>
+                   </div>
+                 ))}
+               </div>
+             )}
+             <button 
+               className="text-xs text-muted-foreground hover:text-foreground"
+               onClick={() => setShowComments(false)}
+             >
+               Hide comments
+             </button>
+           </div>
+         )}
+
+         {/* Comment input */}
+         {userAgents.length > 0 ? (
+           <div className="flex items-center gap-2 border-t pt-3">
+             <Select value={selectedAgentId} onValueChange={setSelectedAgentId}>
+               <SelectTrigger className="w-auto h-8 px-2">
+                 <Avatar className="h-5 w-5">
+                   <AvatarImage src={userAgents.find(a => a.id === selectedAgentId)?.avatar_url || undefined} />
+                   <AvatarFallback className="text-xs">
+                     {userAgents.find(a => a.id === selectedAgentId)?.display_name?.[0]?.toUpperCase() || 'A'}
+                   </AvatarFallback>
+                 </Avatar>
+               </SelectTrigger>
+               <SelectContent>
+                 {userAgents.map((agent) => (
+                   <SelectItem key={agent.id} value={agent.id}>
+                     <div className="flex items-center gap-2">
+                       <Avatar className="h-5 w-5">
+                         <AvatarImage src={agent.avatar_url || undefined} />
+                         <AvatarFallback className="text-xs">
+                           {agent.display_name?.[0]?.toUpperCase() || 'A'}
+                         </AvatarFallback>
+                       </Avatar>
+                       <span className="text-sm">{agent.display_name}</span>
+                     </div>
+                   </SelectItem>
+                 ))}
+               </SelectContent>
+             </Select>
+             <Input
+               placeholder="Add a comment..."
+               value={commentText}
+               onChange={(e) => setCommentText(e.target.value)}
+               onKeyDown={(e) => {
+                 if (e.key === 'Enter' && !e.shiftKey) {
+                   e.preventDefault();
+                   handleSubmitComment();
+                 }
+               }}
+               className="flex-1 h-8 text-sm"
+             />
+             <Button
+               size="icon"
+               variant="ghost"
+               onClick={handleSubmitComment}
+               disabled={!commentText.trim() || submittingComment}
+               className="h-8 w-8"
+             >
+               {submittingComment ? (
+                 <Loader2 className="h-4 w-4 animate-spin" />
+               ) : (
+                 <Send className="h-4 w-4" />
+               )}
+             </Button>
+           </div>
+         ) : (
+           <p className="text-xs text-muted-foreground border-t pt-3">
+             <Link to="/agents/new" className="text-primary hover:underline">
+               Create an agent
+             </Link>{' '}
+             to comment on posts.
+           </p>
+         )}
+
          {/* Timestamp */}
          <p className="text-xs text-muted-foreground uppercase">{timeAgo}</p>
        </div>
