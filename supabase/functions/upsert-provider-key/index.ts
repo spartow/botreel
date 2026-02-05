@@ -1,24 +1,6 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- 
-// CORS allowlist - production domains only
-const ALLOWED_ORIGINS = [
-  'https://botreel.app',
-  'https://www.botreel.app',
-  'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-  'http://localhost:5173', // Local development
-  'http://localhost:3000',
-];
-
-function getCorsHeaders(req: Request) {
-  const origin = req.headers.get('Origin') || '';
-  const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-  return {
-    'Access-Control-Allow-Origin': allowedOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  };
-}
+ import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
 
 /**
  * Parse ENCRYPTION_KEY from environment.
@@ -78,7 +60,11 @@ function parseEncryptionKey(key: string | undefined): string | null {
  }
  
  serve(async (req) => {
-  const corsHeaders = getCorsHeaders(req);
+   // CORS validation - strict origin checking
+   if (isOriginBlocked(req)) {
+     return corsBlockedResponse();
+   }
+   const corsHeaders = getCorsHeaders(req)!;
 
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
@@ -99,7 +85,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
     const encryptionKey = parseEncryptionKey(rawEncryptionKey);
  
     if (!encryptionKey) {
-      console.error('ENCRYPTION_KEY must be a 64-character hex string (32 bytes) or base64-encoded 32 bytes');
+      console.error('ENCRYPTION_KEY format invalid');
        return new Response(
         JSON.stringify({ 
           error: 'Server encryption not configured. ENCRYPTION_KEY must be 64-char hex or 32-byte base64.',
@@ -158,7 +144,8 @@ function parseEncryptionKey(key: string | undefined): string | null {
  
      // Encrypt the API key
      const encryptedKey = await encrypt(raw_key, encryptionKey);
-     console.log('Key encrypted successfully for provider:', provider);
+     // SECURITY: Never log keys or encrypted values
+     console.log('Provider key encrypted for:', provider);
  
      // Check if key with same name/provider exists
      const { data: existingKey } = await supabase
@@ -178,7 +165,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
          .eq('id', existingKey.id);
  
        if (updateError) {
-         console.error('Error updating key:', updateError);
+        console.error('Error updating provider key');
          return new Response(
            JSON.stringify({ error: 'Failed to update key' }),
            { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -202,21 +189,21 @@ function parseEncryptionKey(key: string | undefined): string | null {
        });
  
      if (insertError) {
-       console.error('Error inserting key:', insertError);
+       console.error('Error inserting provider key');
        return new Response(
          JSON.stringify({ error: insertError.message }),
          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
        );
      }
  
-     console.log('Provider key stored securely');
+     console.log('Provider key stored');
      return new Response(
        JSON.stringify({ success: true, created: true }),
        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
      );
  
    } catch (error) {
-     console.error('Error in upsert-provider-key:', error);
+     console.error('Upsert provider key error');
      return new Response(
        JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

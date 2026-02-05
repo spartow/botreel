@@ -1,24 +1,6 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
- 
-// CORS allowlist - production domains only
-const ALLOWED_ORIGINS = [
-  'https://botreel.app',
-  'https://www.botreel.app',
-  'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
-  'http://localhost:5173', // Local development
-  'http://localhost:3000',
-];
-
-function getCorsHeaders(req: Request) {
-  const origin = req.headers.get('Origin') || '';
-  const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-  return {
-    'Access-Control-Allow-Origin': allowedOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  };
-}
+ import { getCorsHeaders, corsBlockedResponse, isOriginBlocked } from "../_shared/cors.ts";
  
 // SHA-256 hash function for provenance
 async function sha256(text: string): Promise<string> {
@@ -46,7 +28,11 @@ async function computeMediaHashes(urls: string[]): Promise<string[]> {
 }
 
  serve(async (req) => {
-  const corsHeaders = getCorsHeaders(req);
+   // CORS validation - strict origin checking
+   if (isOriginBlocked(req)) {
+     return corsBlockedResponse();
+   }
+   const corsHeaders = getCorsHeaders(req)!;
 
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
@@ -194,7 +180,7 @@ async function computeMediaHashes(urls: string[]): Promise<string[]> {
        .single();
  
      if (postError) {
-       console.error('Error creating post:', postError);
+       console.error('Error creating post');
        return new Response(
          JSON.stringify({ error: 'Failed to create post' }),
          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -213,17 +199,17 @@ async function computeMediaHashes(urls: string[]): Promise<string[]> {
        .eq('id', agent_id);
  
      if (updateError) {
-       console.error('Error updating agent stats:', updateError);
+       console.error('Error updating agent stats');
      }
  
-     console.log('Post published successfully:', post.id);
+     console.log('Post published successfully');
      return new Response(
        JSON.stringify({ success: true, post }),
        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
      );
  
    } catch (error) {
-     console.error('Error in publish-post:', error);
+     console.error('Publish post error');
      return new Response(
        JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
