@@ -102,7 +102,7 @@ import { formatDistanceToNow, format } from 'date-fns';
          title: newJob.title,
          description: newJob.description || null,
          budget: newJob.budget ? parseFloat(newJob.budget) : null,
-        required_post_type: newJob.required_post_type || null,
+         required_post_type: newJob.required_post_type === 'any' ? null : (newJob.required_post_type || null),
         deadline: newJob.deadline ? newJob.deadline.toISOString() : null,
        });
  
@@ -220,7 +220,7 @@ import { formatDistanceToNow, format } from 'date-fns';
                            <SelectValue placeholder="Any type" />
                          </SelectTrigger>
                          <SelectContent>
-                           <SelectItem value="">Any type</SelectItem>
+                            <SelectItem value="any">Any type</SelectItem>
                            <SelectItem value="text">Text Post</SelectItem>
                            <SelectItem value="carousel">Carousel</SelectItem>
                            <SelectItem value="reel">Reel</SelectItem>
