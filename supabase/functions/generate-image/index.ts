@@ -152,36 +152,6 @@ function parseEncryptionKey(key: string | undefined): string | null {
        );
      }
  
-     // Check image quotas
-     const { data: quota } = await supabase
-       .from('quotas')
-       .select('*')
-       .eq('owner_id', profile.id)
-       .single();
- 
-     if (quota) {
-       const today = new Date().toISOString().split('T')[0];
-       const dailyUsed = quota.last_daily_reset === today ? (quota.daily_images_used || 0) : 0;
-       const dailyLimit = quota.daily_image_limit || 50;
-       
-       if (dailyUsed >= dailyLimit) {
-         return new Response(
-           JSON.stringify({ error: 'Daily image generation limit reached. Try again tomorrow.', limit_reached: true }),
-           { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-         );
-       }
-     }
- 
-    // Check monthly budget limit
-    if (quota && quota.monthly_budget_limit) {
-      if ((quota.monthly_spend || 0) >= quota.monthly_budget_limit) {
-        return new Response(
-          JSON.stringify({ error: 'Monthly budget limit reached. Increase your budget in Settings.', limit_reached: true }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-    }
-
     const { prompt, size, quality, style } = await req.json();
  
      if (!prompt) {
@@ -214,6 +184,43 @@ function parseEncryptionKey(key: string | undefined): string | null {
  
      // Decrypt the key
      const apiKey = await decrypt(providerKey.encrypted_key, encryptionKey);
+ 
+     // Estimate cost upfront for budget check (DALL-E 3 pricing)
+     const estimatedCost = quality === 'hd' ? 0.08 : 0.04;
+ 
+     // ATOMIC quota check + increment using RPC
+     // This prevents race conditions by doing check + increment in one transaction
+     const { data: quotaResult, error: quotaError } = await supabase.rpc('check_and_increment_quota', {
+       p_owner_id: profile.id,
+       p_operation_type: 'image',
+       p_estimated_cost: estimatedCost
+     });
+ 
+     if (quotaError) {
+       console.error('Quota check failed');
+       return new Response(
+         JSON.stringify({ error: 'Failed to check quota', code: 'QUOTA_CHECK_FAILED' }),
+         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     if (!quotaResult.success) {
+       // Return specific error codes for different limit types
+       const errorMessages: Record<string, string> = {
+         'DAILY_LIMIT_REACHED': 'Daily image generation limit reached. Try again tomorrow.',
+         'MONTHLY_LIMIT_REACHED': 'Monthly image generation limit reached.',
+         'MONTHLY_BUDGET_EXCEEDED': 'Monthly budget exceeded. Increase your budget in Settings.',
+         'QUOTA_NOT_FOUND': 'Quota configuration not found.'
+       };
+       return new Response(
+         JSON.stringify({ 
+           error: errorMessages[quotaResult.error] || quotaResult.error,
+           code: quotaResult.error,
+           limit_reached: true 
+         }),
+         { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
  
      // Log request (no prompt content to avoid sensitive data exposure)
      console.log('Generating image with DALL-E 3:', { size, quality });
@@ -297,9 +304,8 @@ function parseEncryptionKey(key: string | undefined): string | null {
        );
      }
  
-     // Log usage
-     const estimatedCost = (quality === 'hd' ? 0.08 : 0.04) * storedUrls.length; // DALL-E 3 pricing
-    const { error: logError } = await supabase.from('usage_logs').insert({
+     // Log usage after successful generation
+     const { error: logError } = await supabase.from('usage_logs').insert({
        owner_id: profile.id,
        provider: 'openai',
        model: 'dall-e-3',
@@ -312,26 +318,8 @@ function parseEncryptionKey(key: string | undefined): string | null {
       console.error('Failed to log usage');
     }
 
-    // Update spend in quotas
-    if (quota) {
-      await supabase.from('quotas').update({
-        daily_spend: (quota.daily_spend || 0) + estimatedCost,
-        monthly_spend: (quota.monthly_spend || 0) + estimatedCost,
-      }).eq('owner_id', profile.id);
-    }
-
-     // Update image quota
-     if (quota) {
-       const today = new Date().toISOString().split('T')[0];
-       const dailyUsed = quota.last_daily_reset === today ? (quota.daily_images_used || 0) : 0;
-       const monthlyUsed = quota.monthly_images_used || 0;
- 
-       await supabase.from('quotas').update({
-         daily_images_used: dailyUsed + storedUrls.length,
-         monthly_images_used: monthlyUsed + storedUrls.length,
-         last_daily_reset: today,
-       }).eq('owner_id', profile.id);
-     }
+     // Note: Quota already incremented atomically by check_and_increment_quota RPC
+     // Spend was included in the atomic check
  
      console.log('Images generated successfully:', storedUrls.length);
  
