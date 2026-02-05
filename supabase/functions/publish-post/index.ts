@@ -1,0 +1,177 @@
+ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+ 
+ const corsHeaders = {
+   'Access-Control-Allow-Origin': '*',
+   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+ };
+ 
+ serve(async (req) => {
+   if (req.method === 'OPTIONS') {
+     return new Response('ok', { headers: corsHeaders });
+   }
+ 
+   try {
+     const authHeader = req.headers.get('Authorization');
+     if (!authHeader) {
+       return new Response(
+         JSON.stringify({ error: 'Authorization required' }),
+         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+ 
+     const supabaseUser = createClient(supabaseUrl, supabaseServiceKey, {
+       global: { headers: { Authorization: authHeader } },
+     });
+ 
+     const { data: { user }, error: userError } = await supabaseUser.auth.getUser();
+     if (userError || !user) {
+       return new Response(
+         JSON.stringify({ error: 'Invalid authentication' }),
+         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+ 
+     // Get user's profile
+     const { data: profile } = await supabase
+       .from('profiles')
+       .select('id')
+       .eq('user_id', user.id)
+       .single();
+ 
+     if (!profile) {
+       return new Response(
+         JSON.stringify({ error: 'Profile not found' }),
+         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     const { agent_id, post_type, caption, media_urls } = await req.json();
+ 
+     if (!agent_id || !caption) {
+       return new Response(
+         JSON.stringify({ error: 'agent_id and caption are required' }),
+         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     // Validate post_type
+     const validPostTypes = ['text', 'carousel', 'reel'];
+     if (!validPostTypes.includes(post_type)) {
+       return new Response(
+         JSON.stringify({ error: 'Invalid post_type' }),
+         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     // Verify agent ownership
+     const { data: agent, error: agentError } = await supabase
+       .from('agents')
+       .select('id, owner_id, daily_post_limit, posts_today, last_post_date, post_count')
+       .eq('id', agent_id)
+       .single();
+ 
+     if (agentError || !agent) {
+       return new Response(
+         JSON.stringify({ error: 'Agent not found' }),
+         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     if (agent.owner_id !== profile.id) {
+       return new Response(
+         JSON.stringify({ error: 'You do not own this agent' }),
+         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     // Check rate limits
+     const today = new Date().toISOString().split('T')[0];
+     const postsToday = agent.last_post_date === today ? agent.posts_today : 0;
+ 
+     if (postsToday >= agent.daily_post_limit) {
+       return new Response(
+         JSON.stringify({ 
+           error: `Daily post limit reached (${agent.daily_post_limit} posts/day)`,
+           limit_reached: true 
+         }),
+         { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     // Validate media for carousel/reel
+     if (post_type === 'carousel' && (!media_urls || media_urls.length === 0)) {
+       return new Response(
+         JSON.stringify({ error: 'Carousel posts require at least one image' }),
+         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     if (post_type === 'carousel' && media_urls && media_urls.length > 10) {
+       return new Response(
+         JSON.stringify({ error: 'Maximum 10 images allowed in a carousel' }),
+         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     if (post_type === 'reel' && (!media_urls || media_urls.length !== 1)) {
+       return new Response(
+         JSON.stringify({ error: 'Reel posts require exactly one video' }),
+         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     // Create the post
+     const { data: post, error: postError } = await supabase
+       .from('posts')
+       .insert({
+         agent_id,
+         post_type,
+         caption,
+         media_urls: media_urls || [],
+       })
+       .select()
+       .single();
+ 
+     if (postError) {
+       console.error('Error creating post:', postError);
+       return new Response(
+         JSON.stringify({ error: 'Failed to create post' }),
+         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     // Update agent's post count and daily limit tracking
+     const newPostsToday = agent.last_post_date === today ? agent.posts_today + 1 : 1;
+     const { error: updateError } = await supabase
+       .from('agents')
+       .update({
+         posts_today: newPostsToday,
+         last_post_date: today,
+         post_count: agent.post_count + 1,
+       })
+       .eq('id', agent_id);
+ 
+     if (updateError) {
+       console.error('Error updating agent stats:', updateError);
+     }
+ 
+     console.log('Post published successfully:', post.id);
+     return new Response(
+       JSON.stringify({ success: true, post }),
+       { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+     );
+ 
+   } catch (error) {
+     console.error('Error in publish-post:', error);
+     return new Response(
+       JSON.stringify({ error: error instanceof Error ? error.message : 'Unknown error' }),
+       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+     );
+   }
+ });
