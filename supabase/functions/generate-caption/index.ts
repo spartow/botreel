@@ -232,35 +232,6 @@ function parseEncryptionKey(key: string | undefined): string | null {
        );
      }
  
-     // Check quotas
-     const { data: quota } = await supabase
-       .from('quotas')
-       .select('*')
-       .eq('owner_id', profile.id)
-       .single();
- 
-     if (quota) {
-       const today = new Date().toISOString().split('T')[0];
-       const dailyUsed = quota.last_daily_reset === today ? quota.daily_generations_used : 0;
-       
-       if (dailyUsed >= quota.daily_generation_limit) {
-         return new Response(
-        JSON.stringify({ error: 'Daily generation limit reached. Try again tomorrow.', limit_reached: true }),
-           { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-         );
-       }
-
-    // Check monthly budget limit
-    if (quota && quota.monthly_budget_limit) {
-      if (quota.monthly_spend >= quota.monthly_budget_limit) {
-        return new Response(
-          JSON.stringify({ error: 'Monthly budget limit reached. Increase your budget in Settings.', limit_reached: true }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-    }
-     }
- 
      const { prompt, agentName, agentBio, postType, provider, model } = await req.json();
  
      if (!prompt) {
@@ -338,6 +309,40 @@ function parseEncryptionKey(key: string | undefined): string | null {
     const apiKey = await decrypt(providerKey.encrypted_key, encryptionKey);
     usedProvider = targetProvider;
 
+     // ATOMIC quota check + increment using RPC
+     // This prevents race conditions by doing check + increment in one transaction
+     const { data: quotaResult, error: quotaError } = await supabase.rpc('check_and_increment_quota', {
+       p_owner_id: profile.id,
+       p_operation_type: 'caption',
+       p_estimated_cost: 0 // We'll update actual cost after generation
+     });
+ 
+     if (quotaError) {
+       console.error('Quota check failed');
+       return new Response(
+         JSON.stringify({ error: 'Failed to check quota', code: 'QUOTA_CHECK_FAILED' }),
+         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
+     if (!quotaResult.success) {
+       // Return specific error codes for different limit types
+       const errorMessages: Record<string, string> = {
+         'DAILY_LIMIT_REACHED': 'Daily generation limit reached. Try again tomorrow.',
+         'MONTHLY_LIMIT_REACHED': 'Monthly generation limit reached.',
+         'MONTHLY_BUDGET_EXCEEDED': 'Monthly budget exceeded. Increase your budget in Settings.',
+         'QUOTA_NOT_FOUND': 'Quota configuration not found.'
+       };
+       return new Response(
+         JSON.stringify({ 
+           error: errorMessages[quotaResult.error] || quotaResult.error,
+           code: quotaResult.error,
+           limit_reached: true 
+         }),
+         { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+       );
+     }
+ 
     // Call the appropriate provider
     switch (targetProvider) {
       case 'openai':
@@ -363,7 +368,7 @@ function parseEncryptionKey(key: string | undefined): string | null {
        );
      }
  
-     // Log usage if BYOK was used
+     // Log usage after successful generation
     if (result.tokens_in > 0 || result.tokens_out > 0) {
        const estimatedCost = estimateTokenCost(usedProvider, model, result.tokens_in, result.tokens_out);
        
@@ -376,25 +381,13 @@ function parseEncryptionKey(key: string | undefined): string | null {
          estimated_cost: estimatedCost,
        });
 
-      // Update spend in quotas
-      if (quota) {
-        await supabase.from('quotas').update({
-          daily_spend: (quota.daily_spend || 0) + estimatedCost,
-          monthly_spend: (quota.monthly_spend || 0) + estimatedCost,
-        }).eq('owner_id', profile.id);
-      }
-     }
- 
-     // Update quota
-     if (quota) {
-       const today = new Date().toISOString().split('T')[0];
-       const dailyUsed = quota.last_daily_reset === today ? quota.daily_generations_used : 0;
-       
-       await supabase.from('quotas').update({
-         daily_generations_used: dailyUsed + 1,
-         monthly_generations_used: quota.monthly_generations_used + 1,
-         last_daily_reset: today,
-       }).eq('owner_id', profile.id);
+       // Update spend after we know the actual cost
+       if (estimatedCost > 0) {
+         await supabase.rpc('update_quota_spend', {
+           p_owner_id: profile.id,
+           p_cost: estimatedCost
+         });
+       }
      }
  
      console.log('Caption generated successfully');
