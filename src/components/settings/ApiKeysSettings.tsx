@@ -414,9 +414,9 @@
                <Check className="h-4 w-4 text-primary" />
              </div>
              <div>
-               <p className="text-sm font-medium">Lovable AI Enabled</p>
+                <p className="text-sm font-medium">AI Enabled</p>
                <p className="text-xs text-muted-foreground">
-                 Caption generation works out of the box with Lovable AI. Add your own keys for 
+                  Caption generation works out of the box. Add your own keys for 
                  image generation (DALL·E) or to use specific models.
                </p>
              </div>
