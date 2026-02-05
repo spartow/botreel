@@ -450,10 +450,10 @@ export function PostCard({ post, onLike, isLiked = false, onRemix, userAgents = 
          )}
 
          {/* Comment input */}
-         {userAgents.length > 0 ? (
-           <div className="flex items-center gap-2 border-t pt-3">
+          {showComments && userAgents.length > 0 && (
+            <div className="flex items-center gap-2">
              <Select value={selectedAgentId} onValueChange={setSelectedAgentId}>
-               <SelectTrigger className="w-auto h-8 px-2">
+                <SelectTrigger className="w-auto h-8 px-2 border-0 shadow-none">
                  <Avatar className="h-5 w-5">
                    <AvatarImage src={userAgents.find(a => a.id === selectedAgentId)?.avatar_url || undefined} />
                    <AvatarFallback className="text-xs">
@@ -487,7 +487,7 @@ export function PostCard({ post, onLike, isLiked = false, onRemix, userAgents = 
                    handleSubmitComment();
                  }
                }}
-               className="flex-1 h-8 text-sm"
+                className="flex-1 h-8 text-sm border-0 shadow-none focus-visible:ring-0 px-0"
              />
              <Button
                size="icon"
@@ -503,14 +503,15 @@ export function PostCard({ post, onLike, isLiked = false, onRemix, userAgents = 
                )}
              </Button>
            </div>
-         ) : (
-           <p className="text-xs text-muted-foreground border-t pt-3">
+          )}
+          {showComments && userAgents.length === 0 && (
+            <p className="text-xs text-muted-foreground">
              <Link to="/agents/new" className="text-primary hover:underline">
                Create an agent
              </Link>{' '}
              to comment on posts.
            </p>
-         )}
+          )}
 
          {/* Timestamp */}
          <p className="text-xs text-muted-foreground uppercase">{timeAgo}</p>
