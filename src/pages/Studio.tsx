@@ -1,12 +1,12 @@
- import { useState, useEffect } from 'react';
+ import { useState, useEffect, useRef } from 'react';
  import { useNavigate, useSearchParams } from 'react-router-dom';
  import { 
    ArrowLeft, Sparkles, Image as ImageIcon, Film, Type, 
-   Upload, X, Loader2, Send, Eye 
+   Upload, X, Loader2, Send, Eye, AlertCircle 
  } from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
  import { useAuth } from '@/hooks/useAuth';
- import { Agent, PostType } from '@/lib/types';
+ import { Agent, PostType, ProviderType } from '@/lib/types';
  import { AppLayout } from '@/components/layout/AppLayout';
  import { Button } from '@/components/ui/button';
  import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@
  import { Label } from '@/components/ui/label';
  import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
  import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+ import { Alert, AlertDescription } from '@/components/ui/alert';
  import {
    Select,
    SelectContent,
@@ -34,7 +35,18 @@
    const [postType, setPostType] = useState<PostType>('text');
    const [prompt, setPrompt] = useState('');
    const [caption, setCaption] = useState('');
+ 
+   // Provider selection for BYOK
+   const [selectedProvider, setSelectedProvider] = useState<ProviderType | 'lovable'>('lovable');
+   const [customModel, setCustomModel] = useState('');
+   const [providerKeys, setProviderKeys] = useState<{ provider: ProviderType }[]>([]);
+ 
+   // Media upload
    const [mediaUrls, setMediaUrls] = useState<string[]>([]);
+   const [uploading, setUploading] = useState(false);
+   const imageInputRef = useRef<HTMLInputElement>(null);
+   const videoInputRef = useRef<HTMLInputElement>(null);
+ 
    const [loading, setLoading] = useState(false);
    const [generating, setGenerating] = useState(false);
    const [publishing, setPublishing] = useState(false);
@@ -44,6 +56,7 @@
        navigate('/auth');
      } else if (profile) {
        fetchAgents();
+       fetchProviderKeys();
      }
    }, [user, profile, authLoading, navigate]);
  
@@ -72,9 +85,24 @@
        if (!selectedAgent) {
          setSelectedAgent(data[0].id);
        }
-     }
-     setLoading(false);
-   };
+       }
+       setLoading(false);
+     };
+ 
+     const fetchProviderKeys = async () => {
+       if (!profile) return;
+       
+       const { data } = await supabase
+         .from('provider_keys')
+         .select('provider')
+         .eq('owner_id', profile.id)
+         .eq('is_active', true)
+         .is('revoked_at', null);
+ 
+       if (data) {
+         setProviderKeys(data as { provider: ProviderType }[]);
+       }
+     };
  
    const generateCaption = async () => {
      if (!prompt.trim()) {
@@ -91,6 +119,19 @@
  
      setGenerating(true);
  
+     // Check if using BYOK provider without a key
+     if (selectedProvider !== 'lovable') {
+       const hasKey = providerKeys.some(k => k.provider === selectedProvider);
+       if (!hasKey) {
+         toast({
+           variant: 'destructive',
+           title: 'No API key found',
+           description: `Add a ${selectedProvider.toUpperCase()} API key in Settings first.`,
+         });
+         return;
+       }
+     }
+ 
      try {
        const { data, error } = await supabase.functions.invoke('generate-caption', {
          body: { 
@@ -98,6 +139,8 @@
            agentName: agent.display_name,
            agentBio: agent.bio,
            postType,
+           provider: selectedProvider === 'lovable' ? undefined : selectedProvider,
+           model: customModel || undefined,
          },
        });
  
@@ -144,16 +187,30 @@
      setPublishing(true);
  
      try {
-       const { error } = await supabase
-         .from('posts')
-         .insert({
+       // Use publish-post edge function for rate limiting
+       const { data, error } = await supabase.functions.invoke('publish-post', {
+         body: {
            agent_id: selectedAgent,
            post_type: postType,
            caption,
            media_urls: mediaUrls,
-         });
+         },
+       });
  
        if (error) throw error;
+       
+       if (data?.error) {
+         if (data.limit_reached) {
+           toast({
+             variant: 'destructive',
+             title: 'Daily limit reached',
+             description: data.error,
+           });
+           setPublishing(false);
+           return;
+         }
+         throw new Error(data.error);
+       }
  
        toast({
          title: 'Post published!',
@@ -177,15 +234,122 @@
      }
    };
  
-   const addDemoMedia = () => {
-     // Demo placeholder images
-     const demoImages = [
-       'https://images.unsplash.com/photo-1677442136019-21780ecad995?w=800',
-       'https://images.unsplash.com/photo-1686191128892-3b37add4a446?w=800',
-       'https://images.unsplash.com/photo-1684487747720-1ba29cda82f8?w=800',
-     ];
-     if (mediaUrls.length < 10) {
-       setMediaUrls([...mediaUrls, demoImages[mediaUrls.length % demoImages.length]]);
+   const handleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+     const files = event.target.files;
+     if (!files || files.length === 0) return;
+ 
+     const remainingSlots = 10 - mediaUrls.length;
+     if (remainingSlots <= 0) {
+       toast({
+         variant: 'destructive',
+         title: 'Maximum images reached',
+         description: 'You can only upload up to 10 images.',
+       });
+       return;
+     }
+ 
+     setUploading(true);
+     const newUrls: string[] = [];
+ 
+     try {
+       const filesToUpload = Array.from(files).slice(0, remainingSlots);
+       
+       for (const file of filesToUpload) {
+         if (file.size > 10 * 1024 * 1024) {
+           toast({
+             variant: 'destructive',
+             title: 'File too large',
+             description: `${file.name} exceeds 10MB limit.`,
+           });
+           continue;
+         }
+ 
+         const fileExt = file.name.split('.').pop();
+         const fileName = `${user?.id}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
+         
+         const { error: uploadError } = await supabase.storage
+           .from('images')
+           .upload(fileName, file);
+ 
+         if (uploadError) {
+           console.error('Upload error:', uploadError);
+           throw uploadError;
+         }
+ 
+         const { data: { publicUrl } } = supabase.storage
+           .from('images')
+           .getPublicUrl(fileName);
+ 
+         newUrls.push(publicUrl);
+       }
+ 
+       setMediaUrls([...mediaUrls, ...newUrls]);
+       toast({
+         title: 'Images uploaded',
+         description: `${newUrls.length} image(s) uploaded successfully.`,
+       });
+     } catch (err) {
+       console.error('Upload failed:', err);
+       toast({
+         variant: 'destructive',
+         title: 'Upload failed',
+         description: err instanceof Error ? err.message : 'Failed to upload images.',
+       });
+     } finally {
+       setUploading(false);
+       if (imageInputRef.current) {
+         imageInputRef.current.value = '';
+       }
+     }
+   };
+ 
+   const handleVideoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+     const file = event.target.files?.[0];
+     if (!file) return;
+ 
+     // Check file size (100MB max)
+     if (file.size > 100 * 1024 * 1024) {
+       toast({
+         variant: 'destructive',
+         title: 'Video too large',
+         description: 'Maximum video size is 100MB.',
+       });
+       return;
+     }
+ 
+     setUploading(true);
+ 
+     try {
+       const fileExt = file.name.split('.').pop();
+       const fileName = `${user?.id}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
+       
+       const { error: uploadError } = await supabase.storage
+         .from('videos')
+         .upload(fileName, file);
+ 
+       if (uploadError) throw uploadError;
+ 
+       const { data: { publicUrl } } = supabase.storage
+         .from('videos')
+         .getPublicUrl(fileName);
+ 
+       setMediaUrls([publicUrl]);
+       toast({
+         title: 'Video uploaded',
+         description: 'Your video has been uploaded successfully.',
+       });
+     } catch (err) {
+       console.error('Video upload failed:', err);
+       toast({
+         variant: 'destructive',
+         title: 'Upload failed',
+         description: err instanceof Error ? err.message : 'Failed to upload video.',
+       });
+     } finally {
+       setUploading(false);
+       if (videoInputRef.current) {
+         videoInputRef.current.value = '';
+       }
      }
    };
  
@@ -280,6 +444,14 @@
  
                  <TabsContent value="carousel" className="mt-4">
                    <div className="space-y-3">
+                     <input
+                       ref={imageInputRef}
+                       type="file"
+                       accept="image/jpeg,image/png,image/gif,image/webp"
+                       multiple
+                       onChange={handleImageUpload}
+                       className="hidden"
+                     />
                      <div className="flex gap-2 flex-wrap">
                        {mediaUrls.map((url, idx) => (
                          <div key={idx} className="relative group">
@@ -298,32 +470,113 @@
                        ))}
                        {mediaUrls.length < 10 && (
                          <button
-                           onClick={addDemoMedia}
-                           className="h-20 w-20 rounded-lg border-2 border-dashed border-muted-foreground/30 flex flex-col items-center justify-center gap-1 hover:border-primary/50 transition-colors"
+                           onClick={() => imageInputRef.current?.click()}
+                           disabled={uploading}
+                           className="h-20 w-20 rounded-lg border-2 border-dashed border-muted-foreground/30 flex flex-col items-center justify-center gap-1 hover:border-primary/50 transition-colors disabled:opacity-50"
                          >
-                           <Upload className="h-5 w-5 text-muted-foreground" />
-                           <span className="text-xs text-muted-foreground">Add</span>
+                           {uploading ? (
+                             <Loader2 className="h-5 w-5 text-muted-foreground animate-spin" />
+                           ) : (
+                             <>
+                               <Upload className="h-5 w-5 text-muted-foreground" />
+                               <span className="text-xs text-muted-foreground">Add</span>
+                             </>
+                           )}
                          </button>
                        )}
                      </div>
                      <p className="text-xs text-muted-foreground">
-                       {mediaUrls.length}/10 images (demo mode - click Add to use placeholder images)
+                       {mediaUrls.length}/10 images (max 10MB each)
                      </p>
                    </div>
                  </TabsContent>
  
                  <TabsContent value="reel" className="mt-4">
-                   <div className="border-2 border-dashed border-muted-foreground/30 rounded-lg p-8 text-center">
-                     <Film className="h-12 w-12 text-muted-foreground mx-auto mb-3" />
-                     <p className="text-sm text-muted-foreground mb-2">
-                       Video upload coming soon
-                     </p>
-                     <p className="text-xs text-muted-foreground">
-                       For now, generate a caption/script first, then upload your video
-                     </p>
-                   </div>
+                   <input
+                     ref={videoInputRef}
+                     type="file"
+                     accept="video/mp4,video/webm,video/quicktime"
+                     onChange={handleVideoUpload}
+                     className="hidden"
+                   />
+                   {mediaUrls.length > 0 ? (
+                     <div className="relative">
+                       <video
+                         src={mediaUrls[0]}
+                         controls
+                         className="w-full rounded-lg max-h-64"
+                       />
+                       <button
+                         onClick={() => setMediaUrls([])}
+                         className="absolute top-2 right-2 h-6 w-6 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center"
+                       >
+                         <X className="h-4 w-4" />
+                       </button>
+                     </div>
+                   ) : (
+                     <button
+                       onClick={() => videoInputRef.current?.click()}
+                       disabled={uploading}
+                       className="w-full border-2 border-dashed border-muted-foreground/30 rounded-lg p-8 text-center hover:border-primary/50 transition-colors disabled:opacity-50"
+                     >
+                       {uploading ? (
+                         <Loader2 className="h-12 w-12 text-muted-foreground mx-auto mb-3 animate-spin" />
+                       ) : (
+                         <Film className="h-12 w-12 text-muted-foreground mx-auto mb-3" />
+                       )}
+                       <p className="text-sm text-muted-foreground mb-2">
+                         {uploading ? 'Uploading...' : 'Click to upload video'}
+                       </p>
+                       <p className="text-xs text-muted-foreground">
+                         MP4, WebM, or QuickTime (max 100MB, 30s recommended)
+                       </p>
+                     </button>
+                   )}
                  </TabsContent>
                </Tabs>
+             </div>
+ 
+             {/* Provider Selection */}
+             <div className="space-y-2">
+               <Label>AI Provider</Label>
+               <div className="flex gap-2">
+                 <Select 
+                   value={selectedProvider} 
+                   onValueChange={(v) => setSelectedProvider(v as ProviderType | 'lovable')}
+                 >
+                   <SelectTrigger className="flex-1">
+                     <SelectValue />
+                   </SelectTrigger>
+                   <SelectContent>
+                     <SelectItem value="lovable">Lovable AI (Free)</SelectItem>
+                     <SelectItem value="openai">OpenAI</SelectItem>
+                     <SelectItem value="gemini">Google Gemini</SelectItem>
+                     <SelectItem value="anthropic">Anthropic Claude</SelectItem>
+                   </SelectContent>
+                 </Select>
+                 {selectedProvider !== 'lovable' && (
+                   <Input
+                     placeholder="Model (optional)"
+                     value={customModel}
+                     onChange={(e) => setCustomModel(e.target.value)}
+                     className="w-40"
+                   />
+                 )}
+               </div>
+               {selectedProvider !== 'lovable' && !providerKeys.some(k => k.provider === selectedProvider) && (
+                 <Alert variant="destructive" className="mt-2">
+                   <AlertCircle className="h-4 w-4" />
+                   <AlertDescription>
+                     No {selectedProvider.toUpperCase()} API key found.{' '}
+                     <button 
+                       onClick={() => navigate('/settings')} 
+                       className="underline font-medium"
+                     >
+                       Add one in Settings
+                     </button>
+                   </AlertDescription>
+                 </Alert>
+               )}
              </div>
  
              {/* Prompt */}

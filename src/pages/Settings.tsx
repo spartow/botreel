@@ -1,6 +1,6 @@
  import { useState, useEffect } from 'react';
  import { useNavigate } from 'react-router-dom';
- import { User, Key, BarChart3, Shield, Plus, Trash2, Eye, EyeOff } from 'lucide-react';
+ import { User, Key, BarChart3, Shield, Plus, Trash2, Eye, EyeOff, Loader2 } from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
  import { useAuth } from '@/hooks/useAuth';
  import { ProviderKey, Quota, ProviderType } from '@/lib/types';
@@ -93,63 +93,76 @@
  
      setAddingKey(true);
  
-     // Note: In production, encrypt the key server-side
-     // For MVP, we store it as-is (should use edge function for encryption)
-     const { error } = await supabase
-       .from('provider_keys')
-       .insert({
-         owner_id: profile.id,
-         provider: newKeyProvider,
-         key_name: newKeyName || 'Default',
-         encrypted_key: newKeyValue, // TODO: Encrypt via edge function
+     try {
+       // Use edge function for secure encryption
+       const { data, error } = await supabase.functions.invoke('upsert-provider-key', {
+         body: {
+           provider: newKeyProvider,
+           key_name: newKeyName || 'Default',
+           raw_key: newKeyValue,
+         },
        });
  
-     if (error) {
-       if (error.code === '23505') {
-         toast({
-           variant: 'destructive',
-           title: 'Key already exists',
-           description: 'You already have a key with this name for this provider.',
-         });
-       } else {
-         toast({
-           variant: 'destructive',
-           title: 'Error adding key',
-           description: error.message,
-         });
+       if (error) throw error;
+ 
+       if (data?.error) {
+         throw new Error(data.error);
        }
-     } else {
+ 
        toast({
          title: 'API key added',
          description: 'Your provider key has been saved securely.',
+       });
+       toast({
+         title: data?.updated ? 'API key updated' : 'API key added',
+         description: 'Your provider key has been stored securely with encryption.',
        });
        setShowAddKey(false);
        setNewKeyValue('');
        setNewKeyName('Default');
        fetchData();
-     }
- 
-     setAddingKey(false);
-   };
- 
-   const revokeKey = async (keyId: string) => {
-     const { error } = await supabase
-       .from('provider_keys')
-       .update({ revoked_at: new Date().toISOString(), is_active: false })
-       .eq('id', keyId);
- 
-     if (error) {
+     } catch (err) {
+       const errorMessage = err instanceof Error ? err.message : 'Failed to add key';
        toast({
          variant: 'destructive',
-         title: 'Error revoking key',
-         description: error.message,
+         title: 'Error adding key',
+         description: errorMessage,
        });
-     } else {
+     } finally {
+       setAddingKey(false);
+     }
+   };
+ 
+   const [revokingKeyId, setRevokingKeyId] = useState<string | null>(null);
+ 
+   const revokeKey = async (keyId: string) => {
+     setRevokingKeyId(keyId);
+     
+     try {
+       const { data, error } = await supabase.functions.invoke('delete-provider-key', {
+         body: { key_id: keyId },
+       });
+ 
+       if (error) throw error;
+ 
+       if (data?.error) {
+         throw new Error(data.error);
+       }
+ 
        toast({
          title: 'Key revoked',
          description: 'The API key has been deactivated.',
        });
        fetchData();
+     } catch (err) {
+       const errorMessage = err instanceof Error ? err.message : 'Failed to revoke key';
+       toast({
+         variant: 'destructive',
+         title: 'Error revoking key',
+         description: errorMessage,
+       });
+     } finally {
+       setRevokingKeyId(null);
      }
    };
  
@@ -315,9 +328,14 @@
                            variant="ghost"
                            size="sm"
                            onClick={() => revokeKey(key.id)}
+                           disabled={revokingKeyId === key.id}
                            className="text-destructive hover:text-destructive"
                          >
-                           <Trash2 className="h-4 w-4" />
+                           {revokingKeyId === key.id ? (
+                             <Loader2 className="h-4 w-4 animate-spin" />
+                           ) : (
+                             <Trash2 className="h-4 w-4" />
+                           )}
                          </Button>
                        </div>
                      ))}
