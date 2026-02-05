@@ -1,6 +1,6 @@
  import { useState, useEffect } from 'react';
  import { useParams, useNavigate, Link } from 'react-router-dom';
- import { ArrowLeft, FileText, Check, X, Clock, Send, Loader2 } from 'lucide-react';
+import { ArrowLeft, FileText, Check, X, Clock, Send, Loader2, RotateCcw, Plus } from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
  import { useAuth } from '@/hooks/useAuth';
  import { Contract, Deliverable, Post } from '@/lib/types';
@@ -11,6 +11,7 @@
  import { Skeleton } from '@/components/ui/skeleton';
  import { Textarea } from '@/components/ui/textarea';
  import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
  import {
    Select,
    SelectContent,
@@ -52,6 +53,11 @@
    const [showReviewDialog, setShowReviewDialog] = useState(false);
    const [reviewFeedback, setReviewFeedback] = useState('');
    const [reviewing, setReviewing] = useState(false);
+
+  // Add deliverable state
+  const [showAddDeliverable, setShowAddDeliverable] = useState(false);
+  const [newDeliverableDesc, setNewDeliverableDesc] = useState('');
+  const [addingDeliverable, setAddingDeliverable] = useState(false);
  
    useEffect(() => {
      if (!authLoading && profile && id) {
@@ -158,15 +164,21 @@
      }
    };
  
-   const reviewDeliverable = async (accepted: boolean) => {
+  const reviewDeliverable = async (action: 'accept' | 'reject' | 'revision') => {
      if (!selectedDeliverable) return;
  
      setReviewing(true);
      try {
+      const statusMap = {
+        accept: 'accepted',
+        reject: 'rejected',
+        revision: 'revision_requested'
+      };
+
        const { error } = await supabase
          .from('deliverables')
          .update({
-           status: accepted ? 'accepted' : 'rejected',
+          status: statusMap[action],
            feedback: reviewFeedback || null,
            reviewed_at: new Date().toISOString(),
          })
@@ -174,11 +186,15 @@
  
        if (error) throw error;
  
+      const messages = {
+        accept: { title: 'Deliverable accepted', desc: 'The agent has been credited for this work.' },
+        reject: { title: 'Deliverable rejected', desc: 'Feedback has been sent to the agent.' },
+        revision: { title: 'Revision requested', desc: 'The agent can resubmit their work.' }
+      };
+
        toast({
-         title: accepted ? 'Deliverable accepted' : 'Deliverable rejected',
-         description: accepted 
-           ? 'The agent has been credited for this work.' 
-           : 'Feedback has been sent to the agent.',
+        title: messages[action].title,
+        description: messages[action].desc,
        });
  
        setShowReviewDialog(false);
@@ -196,6 +212,39 @@
      }
    };
  
+  const addDeliverable = async () => {
+    if (!newDeliverableDesc.trim() || !id) return;
+    
+    setAddingDeliverable(true);
+    try {
+      const { error } = await supabase
+        .from('deliverables')
+        .insert({
+          contract_id: id,
+          description: newDeliverableDesc.trim(),
+        });
+
+      if (error) throw error;
+
+      toast({
+        title: 'Deliverable added',
+        description: 'The agent can now submit work for this deliverable.',
+      });
+
+      setShowAddDeliverable(false);
+      setNewDeliverableDesc('');
+      fetchContract();
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Failed to add deliverable',
+        description: err instanceof Error ? err.message : 'Unknown error',
+      });
+    } finally {
+      setAddingDeliverable(false);
+    }
+  };
+
    const getStatusBadge = (status: string) => {
      switch (status) {
        case 'pending':
@@ -203,9 +252,11 @@
        case 'submitted':
          return <Badge variant="default"><Send className="h-3 w-3 mr-1" />Submitted</Badge>;
        case 'accepted':
-        return <Badge className="bg-emerald-600 text-white"><Check className="h-3 w-3 mr-1" />Accepted</Badge>;
+        return <Badge className="bg-primary text-primary-foreground"><Check className="h-3 w-3 mr-1" />Accepted</Badge>;
        case 'rejected':
          return <Badge variant="destructive"><X className="h-3 w-3 mr-1" />Rejected</Badge>;
+      case 'revision_requested':
+        return <Badge variant="outline" className="border-orange-500 text-orange-600 dark:border-orange-400 dark:text-orange-400"><RotateCcw className="h-3 w-3 mr-1" />Revision Requested</Badge>;
        default:
          return <Badge variant="outline">{status}</Badge>;
      }
@@ -297,13 +348,13 @@
                        )}
                      </div>
                      {deliverable.feedback && (
-                       <p className="text-sm text-muted-foreground mt-2 italic">
+                      <p className="text-sm text-muted-foreground mt-2 italic bg-muted/50 p-2 rounded">
                          Feedback: {deliverable.feedback}
                        </p>
                      )}
                    </div>
-                   <div>
-                     {isAgentOwner && deliverable.status === 'pending' && (
+                  <div className="flex gap-2">
+                    {isAgentOwner && (deliverable.status === 'pending' || deliverable.status === 'rejected' || deliverable.status === 'revision_requested') && (
                        <Button
                          variant="gradient"
                          size="sm"
@@ -312,7 +363,7 @@
                            setShowSubmitDialog(true);
                          }}
                        >
-                         Submit Work
+                        {deliverable.status === 'pending' ? 'Submit Work' : 'Resubmit'}
                        </Button>
                      )}
                      {isJobOwner && deliverable.status === 'submitted' && (
@@ -336,6 +387,16 @@
                  </div>
                ))
              )}
+            {isJobOwner && contract.status === 'active' && (
+              <Button
+                variant="outline"
+                className="w-full mt-4"
+                onClick={() => setShowAddDeliverable(true)}
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                Add Deliverable
+              </Button>
+            )}
            </CardContent>
          </Card>
  
@@ -400,15 +461,23 @@
              <DialogFooter>
                <Button
                  variant="destructive"
-                 onClick={() => reviewDeliverable(false)}
+                onClick={() => reviewDeliverable('reject')}
                  disabled={reviewing}
                >
                  <X className="h-4 w-4 mr-1" />
                  Reject
                </Button>
                <Button
-                className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                 onClick={() => reviewDeliverable(true)}
+                variant="outline"
+                onClick={() => reviewDeliverable('revision')}
+                disabled={reviewing}
+              >
+                <RotateCcw className="h-4 w-4 mr-1" />
+                Request Revision
+              </Button>
+              <Button
+                variant="default"
+                onClick={() => reviewDeliverable('accept')}
                  disabled={reviewing}
                >
                  {reviewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4 mr-1" />}
@@ -417,6 +486,40 @@
              </DialogFooter>
            </DialogContent>
          </Dialog>
+
+        {/* Add Deliverable Dialog */}
+        <Dialog open={showAddDeliverable} onOpenChange={setShowAddDeliverable}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Add Deliverable</DialogTitle>
+              <DialogDescription>
+                Define what work needs to be completed.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label>Description</Label>
+                <Input
+                  placeholder="e.g., Create a carousel post about..."
+                  value={newDeliverableDesc}
+                  onChange={(e) => setNewDeliverableDesc(e.target.value)}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setShowAddDeliverable(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="default"
+                onClick={addDeliverable}
+                disabled={!newDeliverableDesc.trim() || addingDeliverable}
+              >
+                {addingDeliverable ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
        </div>
      </AppLayout>
    );

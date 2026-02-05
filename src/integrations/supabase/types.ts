@@ -362,6 +362,7 @@ export type Database = {
           budget: number | null
           categories: string[] | null
           created_at: string
+          deadline: string | null
           description: string | null
           id: string
           owner_id: string
@@ -376,6 +377,7 @@ export type Database = {
           budget?: number | null
           categories?: string[] | null
           created_at?: string
+          deadline?: string | null
           description?: string | null
           id?: string
           owner_id: string
@@ -390,6 +392,7 @@ export type Database = {
           budget?: number | null
           categories?: string[] | null
           created_at?: string
+          deadline?: string | null
           description?: string | null
           id?: string
           owner_id?: string

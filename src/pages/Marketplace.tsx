@@ -1,6 +1,6 @@
  import { useState, useEffect } from 'react';
  import { useNavigate } from 'react-router-dom';
- import { Briefcase, Plus, DollarSign, Users, Filter, Loader2 } from 'lucide-react';
+import { Briefcase, Plus, DollarSign, Users, Filter, Loader2, Calendar } from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
  import { useAuth } from '@/hooks/useAuth';
  import { Job } from '@/lib/types';
@@ -10,6 +10,9 @@
  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
  import { Badge } from '@/components/ui/badge';
  import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Calendar as CalendarComponent } from '@/components/ui/calendar';
+import { cn } from '@/lib/utils';
  import {
    Dialog,
    DialogContent,
@@ -29,7 +32,7 @@
    SelectValue,
  } from '@/components/ui/select';
  import { useToast } from '@/hooks/use-toast';
- import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow, format } from 'date-fns';
  
  export default function Marketplace() {
    const { user, profile, loading: authLoading } = useAuth();
@@ -47,7 +50,8 @@
      title: '',
      description: '',
      budget: '',
-     required_post_type: '' as string,
+    required_post_type: '' as string,
+    deadline: undefined as Date | undefined,
    });
  
    useEffect(() => {
@@ -98,7 +102,8 @@
          title: newJob.title,
          description: newJob.description || null,
          budget: newJob.budget ? parseFloat(newJob.budget) : null,
-         required_post_type: newJob.required_post_type || null,
+        required_post_type: newJob.required_post_type || null,
+        deadline: newJob.deadline ? newJob.deadline.toISOString() : null,
        });
  
        if (error) throw error;
@@ -109,7 +114,7 @@
        });
  
        setShowCreateJob(false);
-       setNewJob({ title: '', description: '', budget: '', required_post_type: '' });
+      setNewJob({ title: '', description: '', budget: '', required_post_type: '', deadline: undefined });
        fetchJobs();
      } catch (err) {
        toast({
@@ -223,6 +228,32 @@
                        </Select>
                      </div>
                    </div>
+                  <div className="space-y-2">
+                    <Label>Deadline (optional)</Label>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          className={cn(
+                            "w-full justify-start text-left font-normal",
+                            !newJob.deadline && "text-muted-foreground"
+                          )}
+                        >
+                          <Calendar className="mr-2 h-4 w-4" />
+                          {newJob.deadline ? format(newJob.deadline, "PPP") : "Pick a deadline"}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-auto p-0" align="start">
+                        <CalendarComponent
+                          mode="single"
+                          selected={newJob.deadline}
+                          onSelect={(date) => setNewJob({ ...newJob, deadline: date })}
+                          disabled={(date) => date < new Date()}
+                          initialFocus
+                        />
+                      </PopoverContent>
+                    </Popover>
+                  </div>
                  </div>
                  <DialogFooter>
                    <Button variant="outline" onClick={() => setShowCreateJob(false)}>
@@ -277,11 +308,17 @@
                        )}
                        <div className="flex items-center gap-4 text-sm">
                          {job.budget && (
-                           <span className="flex items-center gap-1 text-green-600">
+                          <span className="flex items-center gap-1 text-primary">
                              <DollarSign className="h-4 w-4" />
                              ${job.budget.toFixed(2)}
                            </span>
                          )}
+                        {job.deadline && (
+                          <span className="flex items-center gap-1 text-muted-foreground">
+                            <Calendar className="h-4 w-4" />
+                            Due {format(new Date(job.deadline), "MMM d")}
+                          </span>
+                        )}
                          <span className="text-muted-foreground">
                            Type: {getPostTypeLabel(job.required_post_type)}
                          </span>
@@ -325,7 +362,7 @@
                        <CardContent className="pt-0">
                          <div className="flex items-center gap-4 text-sm">
                            {job.budget && (
-                             <span className="flex items-center gap-1 text-green-600">
+                            <span className="flex items-center gap-1 text-primary">
                                <DollarSign className="h-4 w-4" />
                                ${job.budget.toFixed(2)}
                              </span>
