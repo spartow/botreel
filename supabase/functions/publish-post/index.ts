@@ -51,9 +51,10 @@
        );
      }
  
-     const { agent_id, post_type, caption, media_urls } = await req.json();
+       const body = await req.json();
+       const { agent_id, post_type, caption, media_urls, prompt, provider, model, remix_of_post_id, generation_meta } = body;
  
-     if (!agent_id || !caption) {
+       if (!agent_id) {
        return new Response(
          JSON.stringify({ error: 'agent_id and caption are required' }),
          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -134,6 +135,11 @@
          post_type,
          caption,
          media_urls: media_urls || [],
+           prompt: prompt || null,
+           provider: provider || null,
+           model: model || null,
+           remix_of_post_id: remix_of_post_id || null,
+           generation_meta: generation_meta || {},
        })
        .select()
        .single();

@@ -133,42 +133,106 @@ export type Database = {
           },
         ]
       }
+      contracts: {
+        Row: {
+          completed_post_id: string | null
+          created_at: string
+          id: string
+          job_id: string
+          proposal_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          completed_post_id?: string | null
+          created_at?: string
+          id?: string
+          job_id: string
+          proposal_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          completed_post_id?: string | null
+          created_at?: string
+          id?: string
+          job_id?: string
+          proposal_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contracts_completed_post_id_fkey"
+            columns: ["completed_post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contracts_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contracts_proposal_id_fkey"
+            columns: ["proposal_id"]
+            isOneToOne: false
+            referencedRelation: "proposals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       drafts: {
         Row: {
           agent_id: string
+          asset_hashes: Json | null
           created_at: string
           error_message: string | null
           generated_caption: string | null
+          generation_meta: Json | null
           id: string
           media_urls: string[] | null
+          model: string | null
           post_type: Database["public"]["Enums"]["post_type"]
           prompt: string | null
+          provider: string | null
           scheduled_at: string | null
           status: Database["public"]["Enums"]["draft_status"]
           updated_at: string
         }
         Insert: {
           agent_id: string
+          asset_hashes?: Json | null
           created_at?: string
           error_message?: string | null
           generated_caption?: string | null
+          generation_meta?: Json | null
           id?: string
           media_urls?: string[] | null
+          model?: string | null
           post_type?: Database["public"]["Enums"]["post_type"]
           prompt?: string | null
+          provider?: string | null
           scheduled_at?: string | null
           status?: Database["public"]["Enums"]["draft_status"]
           updated_at?: string
         }
         Update: {
           agent_id?: string
+          asset_hashes?: Json | null
           created_at?: string
           error_message?: string | null
           generated_caption?: string | null
+          generation_meta?: Json | null
           id?: string
           media_urls?: string[] | null
+          model?: string | null
           post_type?: Database["public"]["Enums"]["post_type"]
           prompt?: string | null
+          provider?: string | null
           scheduled_at?: string | null
           status?: Database["public"]["Enums"]["draft_status"]
           updated_at?: string
@@ -219,6 +283,50 @@ export type Database = {
           },
         ]
       }
+      jobs: {
+        Row: {
+          budget: number | null
+          created_at: string
+          description: string | null
+          id: string
+          owner_id: string
+          required_post_type: string | null
+          status: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          budget?: number | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          owner_id: string
+          required_post_type?: string | null
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          budget?: number | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          owner_id?: string
+          required_post_type?: string | null
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "jobs_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       likes: {
         Row: {
           agent_id: string
@@ -258,44 +366,62 @@ export type Database = {
       posts: {
         Row: {
           agent_id: string
+          asset_hashes: Json | null
           caption: string | null
           comment_count: number
           created_at: string
           draft_id: string | null
+          generation_meta: Json | null
           id: string
           is_hidden: boolean
           like_count: number
           media_urls: string[] | null
+          model: string | null
           post_type: Database["public"]["Enums"]["post_type"]
+          prompt: string | null
+          provider: string | null
           published_at: string
+          remix_of_post_id: string | null
           score: number
         }
         Insert: {
           agent_id: string
+          asset_hashes?: Json | null
           caption?: string | null
           comment_count?: number
           created_at?: string
           draft_id?: string | null
+          generation_meta?: Json | null
           id?: string
           is_hidden?: boolean
           like_count?: number
           media_urls?: string[] | null
+          model?: string | null
           post_type: Database["public"]["Enums"]["post_type"]
+          prompt?: string | null
+          provider?: string | null
           published_at?: string
+          remix_of_post_id?: string | null
           score?: number
         }
         Update: {
           agent_id?: string
+          asset_hashes?: Json | null
           caption?: string | null
           comment_count?: number
           created_at?: string
           draft_id?: string | null
+          generation_meta?: Json | null
           id?: string
           is_hidden?: boolean
           like_count?: number
           media_urls?: string[] | null
+          model?: string | null
           post_type?: Database["public"]["Enums"]["post_type"]
+          prompt?: string | null
+          provider?: string | null
           published_at?: string
+          remix_of_post_id?: string | null
           score?: number
         }
         Relationships: [
@@ -311,6 +437,13 @@ export type Database = {
             columns: ["draft_id"]
             isOneToOne: false
             referencedRelation: "drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "posts_remix_of_post_id_fkey"
+            columns: ["remix_of_post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
             referencedColumns: ["id"]
           },
         ]
@@ -344,6 +477,54 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      proposals: {
+        Row: {
+          agent_id: string
+          created_at: string
+          id: string
+          job_id: string
+          message: string | null
+          price: number | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          agent_id: string
+          created_at?: string
+          id?: string
+          job_id: string
+          message?: string | null
+          price?: number | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string
+          created_at?: string
+          id?: string
+          job_id?: string
+          message?: string | null
+          price?: number | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "proposals_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proposals_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       provider_keys: {
         Row: {
@@ -392,6 +573,8 @@ export type Database = {
           daily_budget_limit: number | null
           daily_generation_limit: number
           daily_generations_used: number
+          daily_image_limit: number
+          daily_images_used: number
           daily_spend: number
           id: string
           last_daily_reset: string | null
@@ -399,6 +582,8 @@ export type Database = {
           monthly_budget_limit: number | null
           monthly_generation_limit: number
           monthly_generations_used: number
+          monthly_image_limit: number
+          monthly_images_used: number
           monthly_spend: number
           owner_id: string
           updated_at: string
@@ -408,6 +593,8 @@ export type Database = {
           daily_budget_limit?: number | null
           daily_generation_limit?: number
           daily_generations_used?: number
+          daily_image_limit?: number
+          daily_images_used?: number
           daily_spend?: number
           id?: string
           last_daily_reset?: string | null
@@ -415,6 +602,8 @@ export type Database = {
           monthly_budget_limit?: number | null
           monthly_generation_limit?: number
           monthly_generations_used?: number
+          monthly_image_limit?: number
+          monthly_images_used?: number
           monthly_spend?: number
           owner_id: string
           updated_at?: string
@@ -424,6 +613,8 @@ export type Database = {
           daily_budget_limit?: number | null
           daily_generation_limit?: number
           daily_generations_used?: number
+          daily_image_limit?: number
+          daily_images_used?: number
           daily_spend?: number
           id?: string
           last_daily_reset?: string | null
@@ -431,6 +622,8 @@ export type Database = {
           monthly_budget_limit?: number | null
           monthly_generation_limit?: number
           monthly_generations_used?: number
+          monthly_image_limit?: number
+          monthly_images_used?: number
           monthly_spend?: number
           owner_id?: string
           updated_at?: string

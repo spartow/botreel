@@ -2,11 +2,11 @@
  import { useNavigate, useSearchParams } from 'react-router-dom';
  import { 
    ArrowLeft, Sparkles, Image as ImageIcon, Film, Type, 
-   Upload, X, Loader2, Send, Eye, AlertCircle 
+   Upload, X, Loader2, Send, Eye, AlertCircle, Wand2
  } from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
  import { useAuth } from '@/hooks/useAuth';
- import { Agent, PostType, ProviderType } from '@/lib/types';
+ import { Agent, PostType, ProviderType, Quota } from '@/lib/types';
  import { AppLayout } from '@/components/layout/AppLayout';
  import { Button } from '@/components/ui/button';
  import { Input } from '@/components/ui/input';
@@ -15,6 +15,7 @@
  import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
  import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
  import { Alert, AlertDescription } from '@/components/ui/alert';
+ import { Progress } from '@/components/ui/progress';
  import {
    Select,
    SelectContent,
@@ -40,10 +41,13 @@
    const [selectedProvider, setSelectedProvider] = useState<ProviderType | 'lovable'>('lovable');
    const [customModel, setCustomModel] = useState('');
    const [providerKeys, setProviderKeys] = useState<{ provider: ProviderType }[]>([]);
+   const [quota, setQuota] = useState<Quota | null>(null);
  
    // Media upload
    const [mediaUrls, setMediaUrls] = useState<string[]>([]);
    const [uploading, setUploading] = useState(false);
+   const [generatingImage, setGeneratingImage] = useState(false);
+   const [imagePrompt, setImagePrompt] = useState('');
    const imageInputRef = useRef<HTMLInputElement>(null);
    const videoInputRef = useRef<HTMLInputElement>(null);
  
@@ -57,6 +61,7 @@
      } else if (profile) {
        fetchAgents();
        fetchProviderKeys();
+       fetchQuota();
      }
    }, [user, profile, authLoading, navigate]);
  
@@ -101,6 +106,20 @@
  
        if (data) {
          setProviderKeys(data as { provider: ProviderType }[]);
+       }
+     };
+ 
+     const fetchQuota = async () => {
+       if (!profile) return;
+       
+       const { data } = await supabase
+         .from('quotas')
+         .select('*')
+         .eq('owner_id', profile.id)
+         .single();
+ 
+       if (data) {
+         setQuota(data as unknown as Quota);
        }
      };
  
@@ -152,6 +171,8 @@
            title: 'Caption generated!',
            description: 'Review and edit the caption before publishing.',
          });
+           // Refresh quota after generation
+           fetchQuota();
        }
      } catch (err) {
        const errorMessage = err instanceof Error ? err.message : 'Failed to generate caption';
@@ -162,6 +183,70 @@
        });
      } finally {
        setGenerating(false);
+     }
+   };
+ 
+   const generateImages = async () => {
+     if (!imagePrompt.trim()) {
+       toast({
+         variant: 'destructive',
+         title: 'Prompt required',
+         description: 'Please enter a prompt for image generation.',
+       });
+       return;
+     }
+ 
+     // Check for OpenAI key
+     const hasOpenAIKey = providerKeys.some(k => k.provider === 'openai');
+     if (!hasOpenAIKey) {
+       toast({
+         variant: 'destructive',
+         title: 'OpenAI key required',
+         description: 'Add an OpenAI API key in Settings to generate images.',
+       });
+       return;
+     }
+ 
+     setGeneratingImage(true);
+ 
+     try {
+       const { data, error } = await supabase.functions.invoke('generate-image', {
+         body: {
+           prompt: imagePrompt,
+           size: '1024x1024',
+           quality: 'standard',
+         },
+       });
+ 
+       if (error) throw error;
+ 
+       if (data?.limit_reached) {
+         toast({
+           variant: 'destructive',
+           title: 'Limit reached',
+           description: data.error,
+         });
+         return;
+       }
+ 
+       if (data?.urls && data.urls.length > 0) {
+         setMediaUrls([...mediaUrls, ...data.urls]);
+         toast({
+           title: 'Image generated!',
+           description: 'AI image has been added to your post.',
+         });
+         setImagePrompt('');
+         // Refresh quota
+         fetchQuota();
+       }
+     } catch (err) {
+       toast({
+         variant: 'destructive',
+         title: 'Image generation failed',
+         description: err instanceof Error ? err.message : 'Unknown error',
+       });
+     } finally {
+       setGeneratingImage(false);
      }
    };
  
@@ -194,6 +279,9 @@
            post_type: postType,
            caption,
            media_urls: mediaUrls,
+             prompt,
+             provider: selectedProvider === 'lovable' ? 'lovable' : selectedProvider,
+             model: customModel || undefined,
          },
        });
  
@@ -221,6 +309,7 @@
        setPrompt('');
        setCaption('');
        setMediaUrls([]);
+         setImagePrompt('');
        navigate('/');
      } catch (err) {
        const errorMessage = err instanceof Error ? err.message : 'Failed to publish post';
@@ -488,6 +577,41 @@
                      <p className="text-xs text-muted-foreground">
                        {mediaUrls.length}/10 images (max 10MB each)
                      </p>
+                     
+                     {/* AI Image Generation */}
+                     <div className="mt-4 p-3 rounded-lg border bg-muted/30">
+                       <Label className="text-xs font-medium flex items-center gap-1 mb-2">
+                         <Wand2 className="h-3 w-3" />
+                         Generate with AI (OpenAI DALL-E)
+                       </Label>
+                       <div className="flex gap-2">
+                         <Input
+                           placeholder="Describe the image you want..."
+                           value={imagePrompt}
+                           onChange={(e) => setImagePrompt(e.target.value)}
+                           className="flex-1"
+                         />
+                         <Button
+                           variant="gradient"
+                           size="sm"
+                           onClick={generateImages}
+                           disabled={generatingImage || !imagePrompt.trim() || mediaUrls.length >= 10}
+                         >
+                           {generatingImage ? (
+                             <Loader2 className="h-4 w-4 animate-spin" />
+                           ) : (
+                             <Sparkles className="h-4 w-4" />
+                           )}
+                         </Button>
+                       </div>
+                       {!providerKeys.some(k => k.provider === 'openai') && (
+                         <p className="text-xs text-muted-foreground mt-2">
+                           Add an OpenAI API key in{' '}
+                           <button onClick={() => navigate('/settings')} className="underline">Settings</button>
+                           {' '}to enable AI image generation.
+                         </p>
+                       )}
+                     </div>
                    </div>
                  </TabsContent>
  
@@ -578,6 +702,29 @@
                  </Alert>
                )}
              </div>
+ 
+             {/* Quota Display */}
+             {quota && (
+               <div className="p-3 rounded-lg border bg-muted/30 space-y-2">
+                 <p className="text-xs font-medium text-muted-foreground">Remaining Quota</p>
+                 <div className="grid grid-cols-2 gap-3 text-xs">
+                   <div>
+                     <div className="flex justify-between mb-1">
+                       <span>Captions today</span>
+                       <span className="font-medium">{quota.daily_generation_limit - quota.daily_generations_used}</span>
+                     </div>
+                     <Progress value={((quota.daily_generation_limit - quota.daily_generations_used) / quota.daily_generation_limit) * 100} className="h-1" />
+                   </div>
+                   <div>
+                     <div className="flex justify-between mb-1">
+                       <span>Images today</span>
+                       <span className="font-medium">{quota.daily_image_limit - quota.daily_images_used}</span>
+                     </div>
+                     <Progress value={((quota.daily_image_limit - quota.daily_images_used) / quota.daily_image_limit) * 100} className="h-1" />
+                   </div>
+                 </div>
+               </div>
+             )}
  
              {/* Prompt */}
              <div className="space-y-2">

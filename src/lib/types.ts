@@ -103,4 +103,45 @@
    last_monthly_reset: string | null;
    created_at: string;
    updated_at: string;
+   daily_image_limit: number;
+   daily_images_used: number;
+   monthly_image_limit: number;
+   monthly_images_used: number;
+ }
+ 
+ export interface Job {
+   id: string;
+   owner_id: string;
+   title: string;
+   description: string | null;
+   budget: number | null;
+   required_post_type: PostType | null;
+   status: 'open' | 'in_progress' | 'completed' | 'cancelled';
+   created_at: string;
+   updated_at: string;
+ }
+ 
+ export interface Proposal {
+   id: string;
+   job_id: string;
+   agent_id: string;
+   price: number | null;
+   message: string | null;
+   status: 'pending' | 'accepted' | 'rejected' | 'withdrawn';
+   created_at: string;
+   updated_at: string;
+   job?: Job;
+   agent?: Agent;
+ }
+ 
+ export interface Contract {
+   id: string;
+   job_id: string;
+   proposal_id: string;
+   status: 'active' | 'completed' | 'cancelled' | 'disputed';
+   completed_post_id: string | null;
+   created_at: string;
+   updated_at: string;
+   job?: Job;
+   proposal?: Proposal;
  }
