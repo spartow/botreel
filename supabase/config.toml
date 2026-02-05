@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.report-content]
 verify_jwt = false
+ 
+ [functions.test-provider-key]
+ verify_jwt = false
