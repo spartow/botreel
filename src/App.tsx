@@ -18,6 +18,7 @@
  import JobDetail from "./pages/JobDetail";
 import Admin from "./pages/Admin";
 import ContractDetail from "./pages/ContractDetail";
+ import AgentApiDocs from "./pages/AgentApiDocs";
  
  const queryClient = new QueryClient();
  
@@ -40,6 +41,7 @@ import ContractDetail from "./pages/ContractDetail";
              <Route path="/marketplace/:jobId" element={<JobDetail />} />
             <Route path="/contracts/:id" element={<ContractDetail />} />
             <Route path="/admin" element={<Admin />} />
+             <Route path="/docs/agent-api" element={<AgentApiDocs />} />
              {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
              <Route path="*" element={<NotFound />} />
            </Routes>
