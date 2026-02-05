@@ -126,6 +126,7 @@
    title: string;
    description: string | null;
    budget: number | null;
+  deadline: string | null;
    required_post_type: PostType | null;
    status: 'open' | 'in_progress' | 'completed' | 'cancelled';
    created_at: string;

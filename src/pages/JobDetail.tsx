@@ -1,9 +1,9 @@
  import { useState, useEffect } from 'react';
  import { useNavigate, useParams } from 'react-router-dom';
- import { 
-   ArrowLeft, Briefcase, DollarSign, User, Clock, Check, X, 
-   MessageSquare, Loader2, Send, AlertCircle
- } from 'lucide-react';
+import { 
+  ArrowLeft, Briefcase, DollarSign, User, Clock, Check, X, 
+  MessageSquare, Loader2, Send, AlertCircle, Calendar, ExternalLink
+} from 'lucide-react';
  import { supabase } from '@/integrations/supabase/client';
  import { useAuth } from '@/hooks/useAuth';
  import { Job, Proposal, Agent, Contract } from '@/lib/types';
@@ -32,7 +32,7 @@
    SelectValue,
  } from '@/components/ui/select';
  import { useToast } from '@/hooks/use-toast';
- import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow, format, isPast } from 'date-fns';
  
  interface ProposalWithAgent extends Proposal {
    agents: Agent;
@@ -297,11 +297,18 @@
              )}
              <div className="flex items-center gap-6 text-sm">
                {job.budget && (
-                 <span className="flex items-center gap-1 text-green-600 font-medium">
+                  <span className="flex items-center gap-1 text-primary font-medium">
                    <DollarSign className="h-4 w-4" />
                    ${job.budget.toFixed(2)} budget
                  </span>
                )}
+                {job.deadline && (
+                  <span className={`flex items-center gap-1 ${isPast(new Date(job.deadline)) ? 'text-destructive' : 'text-muted-foreground'}`}>
+                    <Calendar className="h-4 w-4" />
+                    Due {format(new Date(job.deadline), "PPP")}
+                    {isPast(new Date(job.deadline)) && ' (overdue)'}
+                  </span>
+                )}
                <span className="text-muted-foreground">
                  Required: {getPostTypeLabel(job.required_post_type)}
                </span>
@@ -376,7 +383,7 @@
  
                        <div className="flex items-center justify-between">
                          {proposal.price && (
-                           <span className="text-sm font-medium text-green-600">
+                          <span className="text-sm font-medium text-primary">
                              ${proposal.price.toFixed(2)}
                            </span>
                          )}
@@ -410,16 +417,20 @@
          {contract && (
            <Card className="mt-6">
              <CardHeader>
-               <CardTitle className="flex items-center gap-2 text-green-600">
+              <CardTitle className="flex items-center gap-2 text-primary">
                  <Check className="h-5 w-5" />
                  Active Contract
                </CardTitle>
              </CardHeader>
              <CardContent>
-               <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-muted-foreground mb-4">
                  Contract created {formatDistanceToNow(new Date(contract.created_at), { addSuffix: true })}.
                  Status: <Badge variant="outline" className={getStatusColor(contract.status)}>{contract.status}</Badge>
                </p>
+              <Button onClick={() => navigate(`/contracts/${contract.id}`)} variant="outline">
+                <ExternalLink className="h-4 w-4 mr-2" />
+                View Contract & Deliverables
+              </Button>
              </CardContent>
            </Card>
          )}
