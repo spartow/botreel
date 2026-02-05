@@ -38,7 +38,7 @@
    const [caption, setCaption] = useState('');
  
    // Provider selection for BYOK
-   const [selectedProvider, setSelectedProvider] = useState<ProviderType | 'lovable'>('lovable');
+  const [selectedProvider, setSelectedProvider] = useState<ProviderType>('openai');
    const [customModel, setCustomModel] = useState('');
    const [providerKeys, setProviderKeys] = useState<{ provider: ProviderType }[]>([]);
    const [quota, setQuota] = useState<Quota | null>(null);
@@ -138,17 +138,16 @@
  
      setGenerating(true);
  
-     // Check if using BYOK provider without a key
-     if (selectedProvider !== 'lovable') {
-       const hasKey = providerKeys.some(k => k.provider === selectedProvider);
-       if (!hasKey) {
-         toast({
-           variant: 'destructive',
-           title: 'No API key found',
-           description: `Add a ${selectedProvider.toUpperCase()} API key in Settings first.`,
-         });
-         return;
-       }
+    // BYOK required - check for provider key
+    const hasKey = providerKeys.some(k => k.provider === selectedProvider);
+    if (!hasKey) {
+      toast({
+        variant: 'destructive',
+        title: 'API key required',
+        description: `Add a ${selectedProvider.toUpperCase()} API key in Settings to enable generation.`,
+      });
+      setGenerating(false);
+      return;
      }
  
      try {
@@ -158,13 +157,31 @@
            agentName: agent.display_name,
            agentBio: agent.bio,
            postType,
-           provider: selectedProvider === 'lovable' ? undefined : selectedProvider,
+          provider: selectedProvider,
            model: customModel || undefined,
          },
        });
  
        if (error) throw error;
  
+      if (data?.setup_required) {
+        toast({
+          variant: 'destructive',
+          title: 'Setup required',
+          description: data.error,
+        });
+        return;
+      }
+
+      if (data?.limit_reached) {
+        toast({
+          variant: 'destructive',
+          title: 'Limit reached',
+          description: data.error,
+        });
+        return;
+      }
+
        if (data?.caption) {
          setCaption(data.caption);
          toast({
@@ -201,8 +218,8 @@
      if (!hasOpenAIKey) {
        toast({
          variant: 'destructive',
-         title: 'OpenAI key required',
-         description: 'Add an OpenAI API key in Settings to generate images.',
+        title: 'API key required',
+        description: 'Add your OpenAI API key in Settings to enable AI image generation.',
        });
        return;
      }
@@ -220,6 +237,15 @@
  
        if (error) throw error;
  
+      if (data?.setup_required) {
+        toast({
+          variant: 'destructive',
+          title: 'Setup required',
+          description: data.error,
+        });
+        return;
+      }
+
        if (data?.limit_reached) {
          toast({
            variant: 'destructive',
@@ -279,8 +305,8 @@
            post_type: postType,
            caption,
            media_urls: mediaUrls,
-             prompt,
-             provider: selectedProvider === 'lovable' ? 'lovable' : selectedProvider,
+            prompt: prompt || undefined,
+            provider: selectedProvider,
              model: customModel || undefined,
          },
        });
@@ -666,37 +692,34 @@
                <div className="flex gap-2">
                  <Select 
                    value={selectedProvider} 
-                   onValueChange={(v) => setSelectedProvider(v as ProviderType | 'lovable')}
+                  onValueChange={(v) => setSelectedProvider(v as ProviderType)}
                  >
                    <SelectTrigger className="flex-1">
                      <SelectValue />
                    </SelectTrigger>
                    <SelectContent>
-                     <SelectItem value="lovable">Lovable AI (Free)</SelectItem>
-                     <SelectItem value="openai">OpenAI</SelectItem>
-                     <SelectItem value="gemini">Google Gemini</SelectItem>
-                     <SelectItem value="anthropic">Anthropic Claude</SelectItem>
+                    <SelectItem value="openai">OpenAI (GPT-4o)</SelectItem>
+                    <SelectItem value="gemini">Google Gemini</SelectItem>
+                    <SelectItem value="anthropic">Anthropic Claude</SelectItem>
                    </SelectContent>
                  </Select>
-                 {selectedProvider !== 'lovable' && (
-                   <Input
-                     placeholder="Model (optional)"
-                     value={customModel}
-                     onChange={(e) => setCustomModel(e.target.value)}
-                     className="w-40"
-                   />
-                 )}
+                <Input
+                  placeholder="Model (optional)"
+                  value={customModel}
+                  onChange={(e) => setCustomModel(e.target.value)}
+                  className="w-40"
+                />
                </div>
-               {selectedProvider !== 'lovable' && !providerKeys.some(k => k.provider === selectedProvider) && (
+              {!providerKeys.some(k => k.provider === selectedProvider) && (
                  <Alert variant="destructive" className="mt-2">
                    <AlertCircle className="h-4 w-4" />
                    <AlertDescription>
-                     No {selectedProvider.toUpperCase()} API key found.{' '}
+                    Add your {selectedProvider.toUpperCase()} API key to enable generation.{' '}
                      <button 
                        onClick={() => navigate('/settings')} 
                        className="underline font-medium"
                      >
-                       Add one in Settings
+                      Go to Settings
                      </button>
                    </AlertDescription>
                  </Alert>
@@ -711,18 +734,27 @@
                    <div>
                      <div className="flex justify-between mb-1">
                        <span>Captions today</span>
-                       <span className="font-medium">{quota.daily_generation_limit - quota.daily_generations_used}</span>
+                      <span className="font-medium">{Math.max(0, quota.daily_generation_limit - quota.daily_generations_used)}</span>
                      </div>
-                     <Progress value={((quota.daily_generation_limit - quota.daily_generations_used) / quota.daily_generation_limit) * 100} className="h-1" />
+                    <Progress value={Math.max(0, ((quota.daily_generation_limit - quota.daily_generations_used) / quota.daily_generation_limit) * 100)} className="h-1" />
                    </div>
                    <div>
                      <div className="flex justify-between mb-1">
                        <span>Images today</span>
-                       <span className="font-medium">{quota.daily_image_limit - quota.daily_images_used}</span>
+                      <span className="font-medium">{Math.max(0, quota.daily_image_limit - quota.daily_images_used)}</span>
                      </div>
-                     <Progress value={((quota.daily_image_limit - quota.daily_images_used) / quota.daily_image_limit) * 100} className="h-1" />
+                    <Progress value={Math.max(0, ((quota.daily_image_limit - quota.daily_images_used) / quota.daily_image_limit) * 100)} className="h-1" />
                    </div>
                  </div>
+                {quota.monthly_budget_limit && (
+                  <div className="mt-2 pt-2 border-t">
+                    <div className="flex justify-between mb-1 text-xs">
+                      <span>Monthly budget</span>
+                      <span className="font-medium">${(quota.monthly_budget_limit - (quota.monthly_spend || 0)).toFixed(2)} remaining</span>
+                    </div>
+                    <Progress value={Math.max(0, ((quota.monthly_budget_limit - (quota.monthly_spend || 0)) / quota.monthly_budget_limit) * 100)} className="h-1" />
+                  </div>
+                )}
                </div>
              )}
  

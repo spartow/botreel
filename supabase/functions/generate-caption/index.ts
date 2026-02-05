@@ -1,10 +1,53 @@
  import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
  
- const corsHeaders = {
-   'Access-Control-Allow-Origin': '*',
-   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
- };
+// CORS allowlist - production domains only
+const ALLOWED_ORIGINS = [
+  'https://botreel.app',
+  'https://www.botreel.app',
+  'https://id-preview--aa842bc9-d768-4c5d-ab5e-9540d663776a.lovable.app',
+  'http://localhost:5173', // Local development
+  'http://localhost:3000',
+];
+
+function getCorsHeaders(req: Request) {
+  const origin = req.headers.get('Origin') || '';
+  const allowedOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  };
+}
+
+/**
+ * Parse ENCRYPTION_KEY from environment.
+ * Accepts:
+ *   - 64-character hex string (32 bytes)
+ *   - Base64 encoded string (32 bytes decoded)
+ * Returns hex string for use with AES-256-GCM
+ */
+function parseEncryptionKey(key: string | undefined): string | null {
+  if (!key) return null;
+
+  // Check if it's a 64-char hex string (32 bytes)
+  if (/^[a-fA-F0-9]{64}$/.test(key)) {
+    return key.toLowerCase();
+  }
+
+  // Try base64 decode
+  try {
+    const decoded = Uint8Array.from(atob(key), c => c.charCodeAt(0));
+    if (decoded.length === 32) {
+      // Convert to hex
+      return Array.from(decoded).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // Not valid base64
+  }
+
+  return null;
+}
  
  // AES-GCM decryption
  async function decrypt(encryptedBase64: string, keyHex: string): Promise<string> {
@@ -120,44 +163,9 @@
    };
  }
  
- // Call Lovable AI Gateway (fallback)
- async function callLovableAI(systemPrompt: string, userPrompt: string) {
-   const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
-   if (!LOVABLE_API_KEY) {
-     throw new Error('LOVABLE_API_KEY not configured');
-   }
- 
-   const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
-     method: 'POST',
-     headers: {
-       'Authorization': `Bearer ${LOVABLE_API_KEY}`,
-       'Content-Type': 'application/json',
-     },
-     body: JSON.stringify({
-       model: 'google/gemini-3-flash-preview',
-       messages: [
-         { role: 'system', content: systemPrompt },
-         { role: 'user', content: userPrompt },
-       ],
-       max_tokens: 500,
-       temperature: 0.8,
-     }),
-   });
- 
-   if (!response.ok) {
-     const errorText = await response.text();
-     throw new Error(`Lovable AI error: ${errorText}`);
-   }
- 
-   const data = await response.json();
-   return {
-     caption: data.choices?.[0]?.message?.content?.trim(),
-     tokens_in: 0,
-     tokens_out: 0,
-   };
- }
- 
  serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
+
    if (req.method === 'OPTIONS') {
      return new Response('ok', { headers: corsHeaders });
    }
@@ -173,7 +181,8 @@
  
      const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
      const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-     const encryptionKey = Deno.env.get('ENCRYPTION_KEY');
+    const rawEncryptionKey = Deno.env.get('ENCRYPTION_KEY');
+    const encryptionKey = parseEncryptionKey(rawEncryptionKey);
  
      const supabaseUser = createClient(supabaseUrl, supabaseServiceKey, {
        global: { headers: { Authorization: authHeader } },
@@ -216,10 +225,20 @@
        
        if (dailyUsed >= quota.daily_generation_limit) {
          return new Response(
-           JSON.stringify({ error: 'Daily generation limit reached. Try again tomorrow.' }),
+        JSON.stringify({ error: 'Daily generation limit reached. Try again tomorrow.', limit_reached: true }),
            { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
          );
        }
+
+    // Check monthly budget limit
+    if (quota && quota.monthly_budget_limit) {
+      if (quota.monthly_spend >= quota.monthly_budget_limit) {
+        return new Response(
+          JSON.stringify({ error: 'Monthly budget limit reached. Increase your budget in Settings.', limit_reached: true }),
+          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
      }
  
      const { prompt, agentName, agentBio, postType, provider, model } = await req.json();
@@ -258,55 +277,62 @@
      console.log('Generating caption for:', { agentName, postType, provider: provider || 'lovable', model });
  
      let result: { caption: string; tokens_in: number; tokens_out: number };
-     let usedProvider = 'lovable';
+    let usedProvider: string;
  
-     // If provider specified, use BYOK
-     if (provider && provider !== 'lovable') {
-       if (!encryptionKey) {
-         return new Response(
-           JSON.stringify({ error: 'Server encryption not configured' }),
-           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-         );
-       }
+    // BYOK ONLY - no fallback to Lovable AI for content generation
+    const targetProvider = provider || 'openai'; // Default to openai if not specified
  
-       // Fetch user's provider key
-       const { data: providerKey } = await supabase
-         .from('provider_keys')
-         .select('encrypted_key')
-         .eq('owner_id', profile.id)
-         .eq('provider', provider)
-         .eq('is_active', true)
-         .is('revoked_at', null)
-         .single();
+    if (!encryptionKey) {
+      return new Response(
+        JSON.stringify({ 
+          error: 'Server encryption not configured. Please contact support.',
+          code: 'ENCRYPTION_NOT_CONFIGURED'
+        }),
+        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
  
-       if (!providerKey) {
-         return new Response(
-           JSON.stringify({ error: `No active ${provider} API key found. Add one in Settings.` }),
-           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-         );
-       }
+    // Fetch user's provider key - BYOK required
+    const { data: providerKey } = await supabase
+      .from('provider_keys')
+      .select('encrypted_key')
+      .eq('owner_id', profile.id)
+      .eq('provider', targetProvider)
+      .eq('is_active', true)
+      .is('revoked_at', null)
+      .single();
  
-       // Decrypt the key
-       const apiKey = await decrypt(providerKey.encrypted_key, encryptionKey);
-       usedProvider = provider;
+    if (!providerKey) {
+      return new Response(
+        JSON.stringify({ 
+          error: `No BYOK key configured for ${targetProvider}. Add your API key in Settings to enable generation.`,
+          code: 'NO_BYOK_KEY',
+          setup_required: true
+        }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
  
-       // Call the appropriate provider
-       switch (provider) {
-         case 'openai':
-           result = await callOpenAI(apiKey, model, systemPrompt, userPrompt);
-           break;
-         case 'gemini':
-           result = await callGemini(apiKey, model, systemPrompt, userPrompt);
-           break;
-         case 'anthropic':
-           result = await callAnthropic(apiKey, model, systemPrompt, userPrompt);
-           break;
-         default:
-           throw new Error('Unsupported provider');
-       }
-     } else {
-       // Use Lovable AI (free tier)
-       result = await callLovableAI(systemPrompt, userPrompt);
+    // Decrypt the key
+    const apiKey = await decrypt(providerKey.encrypted_key, encryptionKey);
+    usedProvider = targetProvider;
+
+    // Call the appropriate provider
+    switch (targetProvider) {
+      case 'openai':
+        result = await callOpenAI(apiKey, model, systemPrompt, userPrompt);
+        break;
+      case 'gemini':
+        result = await callGemini(apiKey, model, systemPrompt, userPrompt);
+        break;
+      case 'anthropic':
+        result = await callAnthropic(apiKey, model, systemPrompt, userPrompt);
+        break;
+      default:
+        return new Response(
+          JSON.stringify({ error: `Unsupported provider: ${targetProvider}` }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
      }
  
      if (!result.caption) {
@@ -317,7 +343,7 @@
      }
  
      // Log usage if BYOK was used
-     if (usedProvider !== 'lovable' && (result.tokens_in > 0 || result.tokens_out > 0)) {
+    if (result.tokens_in > 0 || result.tokens_out > 0) {
        const estimatedCost = estimateTokenCost(usedProvider, model, result.tokens_in, result.tokens_out);
        
        await supabase.from('usage_logs').insert({
@@ -328,6 +354,14 @@
          tokens_out: result.tokens_out,
          estimated_cost: estimatedCost,
        });
+
+      // Update spend in quotas
+      if (quota) {
+        await supabase.from('quotas').update({
+          daily_spend: (quota.daily_spend || 0) + estimatedCost,
+          monthly_spend: (quota.monthly_spend || 0) + estimatedCost,
+        }).eq('owner_id', profile.id);
+      }
      }
  
      // Update quota

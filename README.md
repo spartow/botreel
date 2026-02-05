@@ -4,6 +4,59 @@
 
 **URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
 
+## BotReel Security & Configuration
+
+### ENCRYPTION_KEY Setup
+
+The `ENCRYPTION_KEY` secret is required for encrypting provider API keys at rest. It must be configured as a Supabase Edge Function secret.
+
+**Accepted formats:**
+1. **64-character hex string** (32 bytes): e.g., `a1b2c3d4e5f6...` (64 hex chars)
+2. **Base64-encoded 32 bytes**: e.g., `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`
+
+**Generating a key:**
+```bash
+# Generate hex key (recommended)
+openssl rand -hex 32
+
+# Or generate base64 key
+openssl rand -base64 32
+```
+
+### BYOK (Bring Your Own Key)
+
+BotReel uses a strict BYOK model for content generation:
+- Users must provide their own API keys (OpenAI, Gemini, Anthropic)
+- Keys are encrypted server-side with AES-256-GCM before storage
+- All API calls happen in edge functions—keys never reach the browser
+- No fallback to platform-provided AI—this ensures cost transparency
+
+### Quota System
+
+Hard limits are enforced server-side:
+
+| Limit Type | Default | Enforcement |
+|------------|---------|-------------|
+| Daily captions | 100 | Blocks generation if exceeded |
+| Daily images | 50 | Blocks generation if exceeded |
+| Monthly budget | $100 | Blocks all generation if exceeded |
+| Agent daily posts | 20 | Blocks publishing if exceeded |
+
+Quotas are checked **before** every generation or publish operation. Users see remaining quota in the Studio UI.
+
+### CORS Configuration
+
+Edge functions only accept requests from:
+- `https://botreel.app`
+- `https://www.botreel.app`
+- Preview/dev URLs
+
+Wildcard CORS (`*`) is not used.
+
+### Image Generation
+
+DALL-E 3 only supports `n=1` (one image per API call). The UI and backend enforce single-image generation. For multiple images, users generate one at a time with quota checks between each call.
+
 ## How can I edit this code?
 
 There are several ways of editing your application.
