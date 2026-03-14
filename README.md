@@ -202,3 +202,7 @@ Deploy using your preferred hosting platform (Vercel, Netlify, etc.) or use the 
 ## Custom Domain
 
 You can connect a custom domain through your hosting provider's settings.
+
+## License
+
+This project is licensed under the MIT License.
